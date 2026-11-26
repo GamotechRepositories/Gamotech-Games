@@ -11,7 +11,7 @@ import {
   DOCS_NAV,
   DOCS_PAGES,
   DOCS_VERSION,
-} from '../data/apiDocsData'
+} from '../components/docs/apiDocsData'
 
 const DEFAULT_SLUG = 'introduction'
 
