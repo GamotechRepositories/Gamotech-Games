@@ -1,14 +1,20 @@
 export const DOCS_VERSION = 'v1.0.0'
 
-export const OPERATIONS_BASE_URL = (
-  import.meta.env.VITE_OPERATIONS_API_URL || 'http://localhost:3000'
-).replace(/\/+$/, '')
+const rawOperationsUrl =
+  import.meta.env.VITE_OPERATIONS_API_URL ||
+  import.meta.env.VITE_OPA_API_URL ||
+  'https://operations.dpbossking.com'
+
+export const OPERATIONS_BASE_URL = rawOperationsUrl
+  .trim()
+  .replace(/\/api\/v1\/?$/i, '')
+  .replace(/\/+$/, '')
 
 export const OPERATIONS_HOST = (() => {
   try {
     return new URL(OPERATIONS_BASE_URL).host
   } catch {
-    return 'localhost:3000'
+    return 'operations.dpbossking.com'
   }
 })()
 
