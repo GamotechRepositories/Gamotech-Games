@@ -83,11 +83,13 @@ export const getTransactions = async (req, res) => {
 
 export const getWallet = async (req, res) => {
   try {
-    const operators = await Operator.find().select('name status').sort({ createdAt: -1 })
+    const operators = await Operator.find()
+      .select('operator_name partner_code status')
+      .sort({ createdAt: -1 })
 
     const wallets = operators.map((operator) => ({
       id: operator._id,
-      operator: operator.name,
+      operator: operator.operator_name || operator.partner_code,
       balance: 0,
       locked: 0,
       available: 0,

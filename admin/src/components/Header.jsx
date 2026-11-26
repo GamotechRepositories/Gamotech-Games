@@ -6,8 +6,6 @@ const pageTitles = {
   '/dashboard': 'Dashboard',
   '/operators': 'Operators',
   '/operators/add': 'Add Operator',
-  '/operator-adapters': 'Operator Adapters',
-  '/operator-adapters/add': 'Add Operator Adapter',
   '/games': 'Games',
   '/games/add': 'Add Game',
   '/sessions': 'Sessions',
@@ -19,6 +17,7 @@ const pageTitles = {
   '/revenue': 'Revenue',
   '/analytics': 'Analytics',
   '/api-logs': 'API Logs',
+  '/api-docs': 'Operator API Docs',
   '/admin-users': 'Admin Users',
   '/platform-settings': 'Platform Settings',
 }
@@ -30,16 +29,16 @@ function Header({ onMenuClick }) {
   const title =
     pageTitles[pathname] ||
     (pathname.endsWith('/edit')
-      ? pathname.startsWith('/operator-adapters')
-        ? 'Edit Operator Adapter'
-        : pathname.startsWith('/operators')
-          ? 'Edit Operator'
-          : 'Edit Game'
-      : pathname.startsWith('/sessions/')
-        ? 'Session Details'
-        : pathname.startsWith('/games/') && pathname !== '/games/add'
-          ? 'Game Details'
-          : 'Dashboard')
+      ? pathname.startsWith('/operators')
+        ? 'Edit Operator'
+        : 'Edit Game'
+      : pathname.startsWith('/api-docs')
+        ? 'Operator API Docs'
+        : pathname.startsWith('/sessions/')
+          ? 'Session Details'
+          : pathname.startsWith('/games/') && pathname !== '/games/add'
+            ? 'Game Details'
+            : 'Dashboard')
 
   const handleLogout = () => {
     localStorage.removeItem('token')

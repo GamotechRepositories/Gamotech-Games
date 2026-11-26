@@ -6,9 +6,6 @@ import Login from './pages/Login'
 import Operators from './pages/Operators'
 import AddOperator from './pages/AddOperator'
 import EditOperator from './pages/EditOperator'
-import OperatorAdapters from './pages/OperatorAdapters'
-import AddOperatorAdapter from './pages/AddOperatorAdapter'
-import EditOperatorAdapter from './pages/EditOperatorAdapter'
 import Games from './pages/Games'
 import AddGame from './pages/AddGame'
 import GameDetails from './pages/GameDetails'
@@ -23,6 +20,7 @@ import Wallet from './pages/Wallet'
 import Revenue from './pages/Revenue'
 import Analytics from './pages/Analytics'
 import ApiLogs from './pages/ApiLogs'
+import ApiDocumentation from './pages/ApiDocumentation'
 import AdminUsers from './pages/AdminUsers'
 import PlatformSettings from './pages/PlatformSettings'
 
@@ -37,9 +35,6 @@ function App() {
             <Route path="/operators" element={<Operators />} />
             <Route path="/operators/add" element={<AddOperator />} />
             <Route path="/operators/:id/edit" element={<EditOperator />} />
-            <Route path="/operator-adapters" element={<OperatorAdapters />} />
-            <Route path="/operator-adapters/add" element={<AddOperatorAdapter />} />
-            <Route path="/operator-adapters/:operatorId/edit" element={<EditOperatorAdapter />} />
             <Route path="/games" element={<Games />} />
             <Route path="/games/add" element={<AddGame />} />
             <Route path="/games/:id/edit" element={<EditGame />} />
@@ -54,6 +49,8 @@ function App() {
             <Route path="/revenue" element={<Revenue />} />
             <Route path="/analytics" element={<Analytics />} />
             <Route path="/api-logs" element={<ApiLogs />} />
+            <Route path="/api-docs" element={<ApiDocumentation />} />
+            <Route path="/api-docs/:slug" element={<ApiDocumentation />} />
             <Route path="/admin-users" element={<AdminUsers />} />
             <Route path="/platform-settings" element={<PlatformSettings />} />
           </Route>

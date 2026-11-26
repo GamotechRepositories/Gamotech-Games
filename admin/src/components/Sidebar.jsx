@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
-import { NavLink, useLocation } from 'react-router-dom'
+import { Link, NavLink, useLocation } from 'react-router-dom'
 import {
   BadgeDollarSign,
   BarChart3,
+  BookOpen,
   Building2,
   ChevronDown,
   ChevronRight,
@@ -11,7 +12,6 @@ import {
   Gamepad2,
   Layers,
   LayoutDashboard,
-  Plug,
   Radio,
   Settings,
   Shield,
@@ -35,7 +35,6 @@ const navItems = [
     icon: Layers,
     children: [
       { label: 'Operators', icon: Building2, to: '/operators' },
-      { label: 'Operator Adapters', icon: Plug, to: '/operator-adapters' },
       { label: 'Games', icon: Gamepad2, to: '/games' },
       { label: 'Sessions', icon: Radio, to: '/sessions' },
       { label: 'Session Stats', icon: BarChart3, to: '/sessions/stats' },
@@ -62,6 +61,7 @@ const navItems = [
     children: [
       { label: 'Analytics', icon: BarChart3, to: '/analytics' },
       { label: 'API Logs', icon: Webhook, to: '/api-logs' },
+      { label: 'Operator API Docs', icon: BookOpen, to: '/api-docs' },
     ],
   },
   {
@@ -247,13 +247,17 @@ function Sidebar({ onNavigate }) {
       {/* Need Help Footer */}
       <div className="p-4 m-3 rounded-xl bg-indigo-50 border border-indigo-100">
         <div className="flex items-start gap-2">
-          <FileText className="w-4 h-4 text-indigo-600 mt-0.5 shrink-0" />
+          <BookOpen className="w-4 h-4 text-indigo-600 mt-0.5 shrink-0" />
           <div>
-            <p className="text-sm font-medium text-slate-900">Need Help?</p>
-            <p className="text-xs text-slate-500 mt-1">Check our documentation</p>
-            <button className="flex items-center gap-1 text-xs text-indigo-600 mt-2 hover:text-indigo-700 font-medium">
+            <p className="text-sm font-medium text-slate-900">Operator Docs</p>
+            <p className="text-xs text-slate-500 mt-1">Integrate Gamotech games</p>
+            <Link
+              to="/api-docs"
+              onClick={onNavigate}
+              className="flex items-center gap-1 text-xs text-indigo-600 mt-2 hover:text-indigo-700 font-medium"
+            >
               View Docs <ChevronRight className="w-3 h-3" />
-            </button>
+            </Link>
           </div>
         </div>
       </div>

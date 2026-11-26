@@ -50,6 +50,8 @@ export const getOperatorById = (id) => api.get(`/operators/${id}`)
 
 export const updateOperator = (id, data) => api.put(`/operators/${id}`, data)
 
+export const deleteOperator = (id) => api.delete(`/operators/${id}`)
+
 export const getAdmins = () => api.get('/')
 
 export default api

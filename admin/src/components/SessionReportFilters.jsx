@@ -38,11 +38,15 @@ function SessionReportFilters({
               className="w-full bg-white border border-slate-200 rounded-xl py-2 px-3 text-sm text-slate-700"
             >
               <option value="">Select operator</option>
-              {operators.map((operator) => (
-                <option key={operator._id} value={operator.operatorId}>
-                  {operator.name} ({operator.operatorId})
-                </option>
-              ))}
+              {operators.map((operator) => {
+                const code = operator.partner_code || operator.operatorId
+                const label = operator.operator_name || operator.name
+                return (
+                  <option key={operator._id} value={code}>
+                    {label} ({code})
+                  </option>
+                )
+              })}
             </select>
           </div>
         )}

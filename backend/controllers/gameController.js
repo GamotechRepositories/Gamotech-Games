@@ -1,3 +1,4 @@
+import mongoose from 'mongoose'
 import Game from '../model/games.js'
 
 const handleError = (res, error, statusCode = 500) => {
@@ -41,6 +42,45 @@ export const getGames = async (req, res) => {
 export const getGameById = async (req, res) => {
   try {
     const game = await Game.findById(req.params.id)
+    if (!game) {
+      return res.status(404).json({
+        success: false,
+        message: 'Game not found',
+      })
+    }
+
+    res.status(200).json({
+      success: true,
+      game,
+    })
+  } catch (error) {
+    handleError(res, error, 400)
+  }
+}
+
+export const getGameByGid = async (req, res) => {
+  try {
+    const gid = req.params.gid?.trim()
+    if (!gid) {
+      return res.status(400).json({
+        success: false,
+        message: 'Game ID is required',
+      })
+    }
+
+    const conditions = [
+      { code: gid.toUpperCase() },
+      { slug: gid.toLowerCase() },
+      { 'metadata.gid': gid },
+    ]
+    if (/^\d+$/.test(gid)) {
+      conditions.push({ 'metadata.gid': Number(gid) })
+    }
+    if (mongoose.Types.ObjectId.isValid(gid)) {
+      conditions.unshift({ _id: gid })
+    }
+
+    const game = await Game.findOne({ $or: conditions })
     if (!game) {
       return res.status(404).json({
         success: false,

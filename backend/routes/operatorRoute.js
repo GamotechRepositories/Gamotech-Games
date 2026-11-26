@@ -3,6 +3,7 @@ import {
   createOperator,
   deleteOperator,
   getOperatorById,
+  getOperatorByPartnerCode,
   getOperatorEnabledGames,
   getOperators,
   updateOperator,
@@ -12,6 +13,7 @@ const operatorRouter = express.Router()
 
 operatorRouter.post('/', createOperator)
 operatorRouter.get('/', getOperators)
+operatorRouter.get('/partner/:partnerCode', getOperatorByPartnerCode)
 operatorRouter.get('/:operatorId/enabled-games', getOperatorEnabledGames)
 operatorRouter.get('/:id', getOperatorById)
 operatorRouter.put('/:id', updateOperator)

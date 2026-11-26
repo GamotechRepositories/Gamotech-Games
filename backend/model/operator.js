@@ -2,144 +2,60 @@ import mongoose from 'mongoose'
 
 const operatorSchema = new mongoose.Schema(
   {
-    operatorId: {
+    partner_code: {
       type: String,
       required: true,
       unique: true,
-      trim: true,
       uppercase: true,
+      trim: true,
     },
 
-    name: {
+    operator_name: {
       type: String,
       required: true,
       trim: true,
     },
 
-    slug: {
+    api_key_hash: {
       type: String,
       required: true,
-      unique: true,
-      lowercase: true,
-      trim: true,
+      select: false,
     },
 
-    companyName: {
-      type: String,
-      trim: true,
-    },
-
-    ownerName: {
-      type: String,
-      trim: true,
-    },
-
-    email: {
+    private_api_key: {
       type: String,
       required: true,
-      lowercase: true,
-      trim: true,
-      unique: true,
+      select: false,
     },
 
-    phone: {
-      type: String,
-      trim: true,
-    },
-
-    website: {
-      type: String,
-      trim: true,
-    },
-
-    logo: {
-      type: String,
-      default: '',
-    },
-
-    status: {
-      type: String,
-      enum: ['ACTIVE', 'SUSPENDED', 'MAINTENANCE'],
-      default: 'ACTIVE',
-    },
-
-    currency: {
-      type: String,
-      default: 'INR',
-    },
-
-    timezone: {
-      type: String,
-      default: 'Asia/Kolkata',
-    },
-
-    language: {
-      type: String,
-      default: 'en',
-    },
-
-    apiKey: {
-      type: String,
-      unique: true,
-      required: true,
-      trim: true,
-    },
-
-    apiSecretPath: {
-      type: String,
-      required: true,
-      trim: true,
-    },
-
-    enabledGames: [
+    allowed_currencies: [
       {
-        type: mongoose.Schema.Types.ObjectId,
-        ref: 'Game',
+        type: String,
+        uppercase: true,
       },
     ],
 
-    commissionType: {
+    allowed_callback_domains: [
+      {
+        type: String,
+      },
+    ],
+
+    status: {
       type: String,
-      enum: ['PERCENTAGE', 'FIXED'],
-      default: 'PERCENTAGE',
+      enum: ['active', 'inactive', 'suspended'],
+      default: 'active',
     },
 
-    commissionValue: {
-      type: Number,
-      default: 0,
-    },
-
-    maintenanceMode: {
-      type: Boolean,
-      default: false,
-    },
-
-    sessionTimeout: {
-      type: Number,
-      default: 3600,
-    },
-
-    maxConcurrentPlayers: {
-      type: Number,
-      default: 1000,
-    },
-
-    isDemoEnabled: {
-      type: Boolean,
-      default: false,
-    },
-
-    notes: {
-      type: String,
-      default: '',
-    },
-
-    lastLogin: {
-      type: Date,
-    },
+    ip_whitelist: [
+      {
+        type: String,
+      },
+    ],
   },
   {
     timestamps: true,
+    versionKey: false,
   }
 )
 

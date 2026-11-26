@@ -258,11 +258,15 @@ function Sessions() {
           className="bg-white border border-slate-200 rounded-xl py-2 px-3 text-sm text-slate-700"
         >
           <option value="">All operators</option>
-          {operators.map((op) => (
-            <option key={op._id} value={op.operatorId}>
-              {op.operatorId} — {op.name}
-            </option>
-          ))}
+          {operators.map((op) => {
+            const code = op.partner_code || op.operatorId
+            const label = op.operator_name || op.name
+            return (
+              <option key={op._id} value={code}>
+                {code} — {label}
+              </option>
+            )
+          })}
         </select>
 
         <select
