@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft, Loader2, Save } from 'lucide-react'
 import { getGameById, updateGame } from '../api/axios'
+import GameMediaField from '../components/GameMediaField'
 import LoadingSpinner from '../components/LoadingSpinner'
 import PageHeader from '../components/PageHeader'
 
@@ -58,10 +59,22 @@ function EditGame() {
   const { id } = useParams()
   const navigate = useNavigate()
   const [form, setForm] = useState(null)
+  const [uploadingMedia, setUploadingMedia] = useState({})
   const [fetching, setFetching] = useState(true)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
+
+  const isUploadingMedia = Object.values(uploadingMedia).some(Boolean)
+
+  const handleMediaUrlChange = (field, url) => {
+    setForm((prev) => ({ ...prev, [field]: url }))
+    setError('')
+  }
+
+  const handleMediaUploadState = (mediaType, active) => {
+    setUploadingMedia((prev) => ({ ...prev, [mediaType]: active }))
+  }
 
   useEffect(() => {
     const fetchGame = async () => {
@@ -214,20 +227,43 @@ function EditGame() {
         </div>
 
         <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-sm">
-          <h3 className="text-base font-semibold text-slate-900 mb-4">Media</h3>
+          <div className="mb-4">
+            <h3 className="text-base font-semibold text-slate-900">Media</h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Upload images directly from your device to AWS S3 (stored as CloudFront CDN URLs) or paste an existing URL.
+            </p>
+          </div>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div>
-              <label className={labelClass}>Thumbnail URL</label>
-              <input type="url" name="thumbnail" value={form.thumbnail} onChange={handleChange} className={inputClass} />
-            </div>
-            <div>
-              <label className={labelClass}>Banner URL</label>
-              <input type="url" name="banner" value={form.banner} onChange={handleChange} className={inputClass} />
-            </div>
-            <div>
-              <label className={labelClass}>Icon URL</label>
-              <input type="url" name="icon" value={form.icon} onChange={handleChange} className={inputClass} />
-            </div>
+            <GameMediaField
+              label="Thumbnail"
+              name="thumbnail"
+              mediaType="thumbnail"
+              value={form.thumbnail}
+              gameSlug={form.slug || form.code || form.name}
+              placeholder="https://cdn.dmcrms.in/games/thumbnail/..."
+              onChangeUrl={handleMediaUrlChange}
+              onUploadStateChange={handleMediaUploadState}
+            />
+            <GameMediaField
+              label="Banner"
+              name="banner"
+              mediaType="banner"
+              value={form.banner}
+              gameSlug={form.slug || form.code || form.name}
+              placeholder="https://cdn.dmcrms.in/games/banner/..."
+              onChangeUrl={handleMediaUrlChange}
+              onUploadStateChange={handleMediaUploadState}
+            />
+            <GameMediaField
+              label="Icon"
+              name="icon"
+              mediaType="icon"
+              value={form.icon}
+              gameSlug={form.slug || form.code || form.name}
+              placeholder="https://cdn.dmcrms.in/games/icon/..."
+              onChangeUrl={handleMediaUrlChange}
+              onUploadStateChange={handleMediaUploadState}
+            />
           </div>
         </div>
 
@@ -285,7 +321,7 @@ function EditGame() {
           </Link>
           <button
             type="submit"
-            disabled={loading}
+            disabled={loading || isUploadingMedia}
             className="inline-flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-sm font-medium px-5 py-2.5 rounded-xl transition-colors"
           >
             {loading ? (

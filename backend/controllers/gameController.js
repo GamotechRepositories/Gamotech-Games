@@ -1,5 +1,9 @@
 import mongoose from 'mongoose'
 import Game from '../model/games.js'
+import {
+  createGameMediaUploadUrl,
+  uploadGameMediaBuffer,
+} from '../services/s3MediaStore.js'
 
 const handleError = (res, error, statusCode = 500) => {
   const code = error.code === 11000 ? 409 : statusCode
@@ -115,6 +119,59 @@ export const updateGame = async (req, res) => {
       success: true,
       message: 'Game updated successfully',
       game,
+    })
+  } catch (error) {
+    handleError(res, error, 400)
+  }
+}
+
+export const getMediaPresignedUrl = async (req, res) => {
+  try {
+    const { filename, contentType, mediaType, gameSlug } = req.body || {}
+    if (!filename || !contentType) {
+      return res.status(400).json({
+        success: false,
+        message: 'filename and contentType are required',
+      })
+    }
+
+    const result = await createGameMediaUploadUrl({
+      filename,
+      contentType,
+      mediaType,
+      gameSlug,
+    })
+
+    res.status(200).json({
+      success: true,
+      ...result,
+    })
+  } catch (error) {
+    handleError(res, error, 400)
+  }
+}
+
+export const uploadGameMedia = async (req, res) => {
+  try {
+    if (!req.file) {
+      return res.status(400).json({
+        success: false,
+        message: 'Image file is required',
+      })
+    }
+
+    const { mediaType, gameSlug } = req.body || {}
+    const result = await uploadGameMediaBuffer({
+      buffer: req.file.buffer,
+      filename: req.file.originalname,
+      contentType: req.file.mimetype,
+      mediaType,
+      gameSlug,
+    })
+
+    res.status(200).json({
+      success: true,
+      ...result,
     })
   } catch (error) {
     handleError(res, error, 400)

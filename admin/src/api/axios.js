@@ -42,6 +42,69 @@ export const updateGame = (id, data) => api.put(`/games/${id}`, data)
 
 export const deleteGame = (id) => api.delete(`/games/${id}`)
 
+export const presignGameMedia = (data) => api.post('/games/media/presign', data)
+
+export const uploadGameMediaViaBackend = (file, { mediaType, gameSlug, onProgress } = {}) => {
+  const formData = new FormData()
+  formData.append('file', file)
+  if (mediaType) formData.append('mediaType', mediaType)
+  if (gameSlug) formData.append('gameSlug', gameSlug)
+
+  return api.post('/games/media/upload', formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+    onUploadProgress: (event) => {
+      if (onProgress && event.total) {
+        onProgress(Math.round((event.loaded / event.total) * 100))
+      }
+    },
+  })
+}
+
+export const uploadGameMediaDirect = async (
+  file,
+  { mediaType = 'thumbnail', gameSlug = '', onProgress } = {}
+) => {
+  const contentType = file.type || 'application/octet-stream'
+  const { data } = await presignGameMedia({
+    filename: file.name,
+    contentType,
+    mediaType,
+    gameSlug,
+  })
+
+  try {
+    await axios.put(data.uploadUrl, file, {
+      headers: {
+        'Content-Type': data.contentType || contentType,
+      },
+      onUploadProgress: (event) => {
+        if (onProgress && event.total) {
+          onProgress(Math.round((event.loaded / event.total) * 100))
+        }
+      },
+    })
+
+    return {
+      cdnUrl: data.cdnUrl,
+      key: data.key,
+    }
+  } catch (s3Error) {
+    // Only fall back to backend-streamed S3 upload if direct browser PUT was blocked by network/CORS
+    if (s3Error.response) {
+      throw s3Error
+    }
+    const fallback = await uploadGameMediaViaBackend(file, {
+      mediaType,
+      gameSlug,
+      onProgress,
+    })
+    return {
+      cdnUrl: fallback.data.cdnUrl,
+      key: fallback.data.key,
+    }
+  }
+}
+
 export const getOperators = (params) => api.get('/operators', { params })
 
 export const createOperator = (data) => api.post('/operators', data)
