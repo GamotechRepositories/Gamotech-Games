@@ -8,7 +8,7 @@ import LoadingSpinner from '../components/LoadingSpinner'
 import PageHeader from '../components/PageHeader'
 import StatusBadge from '../components/StatusBadge'
 
-const STATUS_OPTIONS = ['', 'ACTIVE', 'INACTIVE', 'EXPIRED', 'CLOSED']
+const STATUS_OPTIONS = ['', 'created', 'active', 'closed', 'expired', 'failed']
 
 function Sessions() {
   const navigate = useNavigate()
@@ -42,11 +42,11 @@ function Sessions() {
   }, [games])
 
   const resolveGameLabel = (session) => {
-    const code = session.gameCode || session.game?.code
+    const code = session.gameCode || session.gid || session.game?.code
     const id = session.gameId || session.game?._id
     const game = gameMap[code] || gameMap[id]
     if (game) return `${game.name} (${game.code})`
-    return code || id || '—'
+    return session.gameName ? `${session.gameName} (${code})` : code || id || '—'
   }
 
   const fetchSessions = useCallback(async () => {
@@ -139,9 +139,9 @@ function Sessions() {
           <p className="font-medium text-slate-900 font-mono text-xs">
             {row._id || row.sessionId || row.id || '—'}
           </p>
-          {row.sessionToken && (
-            <p className="text-xs text-slate-400 truncate max-w-[180px]">
-              {row.sessionToken}
+          {(row.sessionToken || row.session_token) && (
+            <p className="text-xs text-slate-400 font-mono truncate max-w-[180px]">
+              {row.sessionToken || row.session_token}
             </p>
           )}
         </div>
@@ -150,7 +150,8 @@ function Sessions() {
     {
       key: 'operatorId',
       label: 'Operator',
-      render: (row) => row.operatorId || row.operator?.operatorId || '—',
+      render: (row) =>
+        row.partner_code || row.operatorId || row.operator?.partner_code || '—',
     },
     {
       key: 'game',
@@ -160,12 +161,23 @@ function Sessions() {
     {
       key: 'player',
       label: 'Player',
-      render: (row) =>
-        row.playerId ||
-        row.player?.id ||
-        row.player?.playerId ||
-        row.externalPlayerId ||
-        '—',
+      render: (row) => (
+        <div>
+          <p className="font-medium text-slate-900">
+            {row.username || row.playerUsername || row.player?.username || '—'}
+          </p>
+          {(row.user_id || row.playerId) && (
+            <p className="text-xs text-slate-400 font-mono">
+              {row.user_id || row.playerId}
+            </p>
+          )}
+        </div>
+      ),
+    },
+    {
+      key: 'currency',
+      label: 'Currency',
+      render: (row) => row.currency || '—',
     },
     {
       key: 'status',
@@ -295,7 +307,7 @@ function Sessions() {
         >
           {STATUS_OPTIONS.map((s) => (
             <option key={s || 'all'} value={s}>
-              {s || 'All statuses'}
+              {s ? s.charAt(0).toUpperCase() + s.slice(1) : 'All statuses'}
             </option>
           ))}
         </select>

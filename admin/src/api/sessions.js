@@ -7,6 +7,9 @@ export const trackSession = (sessionToken) =>
 
 export const getSessionById = (sessionId) => api.get(`/sessions/${sessionId}`)
 
+export const getSessionStatsOverview = (params) =>
+  api.get('/sessions/stats', { params })
+
 export const getStatsByOperator = (params) =>
   api.get('/sessions/stats/by-operator', { params })
 
@@ -65,6 +68,6 @@ export const formatCurrency = (value, currency = 'INR') => {
   return new Intl.NumberFormat('en-IN', {
     style: 'currency',
     currency,
-    maximumFractionDigits: 0,
+    maximumFractionDigits: 2,
   }).format(Number(value))
 }

@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
+  Activity,
   ArrowLeft,
   ArrowUpRight,
   BarChart3,
   CreditCard,
   DollarSign,
+  Layers,
   MinusCircle,
   RotateCcw,
   TrendingDown,
@@ -15,6 +17,7 @@ import {
 import { getGames, getOperators } from '../api/axios'
 import {
   formatCurrency,
+  getSessionStatsOverview,
   getStatsByGame,
   getStatsByOperator,
 } from '../api/sessions'
@@ -25,6 +28,7 @@ import SessionReportFilters from '../components/SessionReportFilters'
 import StatCard from '../components/StatCard'
 
 const MODES = [
+  { id: 'all', label: 'All Overview' },
   { id: 'operator', label: 'By Operator' },
   { id: 'game', label: 'By Game' },
 ]
@@ -43,7 +47,9 @@ function SummaryCard({ label, value, tone = 'default', icon, color }) {
 
 function SessionStats() {
   const [searchParams, setSearchParams] = useSearchParams()
-  const mode = searchParams.get('mode') === 'game' ? 'game' : 'operator'
+  const rawMode = searchParams.get('mode')
+  const mode =
+    rawMode === 'operator' || rawMode === 'game' ? rawMode : 'all'
 
   const [operators, setOperators] = useState([])
   const [games, setGames] = useState([])
@@ -77,17 +83,12 @@ function SessionStats() {
 
   const buildParams = useCallback(() => {
     const params = {}
-    if (mode === 'operator') {
-      if (operatorId) params.operatorId = operatorId
-      if (gameCode) params.gameCode = gameCode
-    } else {
-      if (gameCode) params.gameCode = gameCode
-      if (operatorId) params.operatorId = operatorId
-    }
+    if (operatorId) params.operatorId = operatorId
+    if (gameCode) params.gameCode = gameCode
     if (from) params.from = new Date(from).toISOString()
     if (to) params.to = new Date(to).toISOString()
     return params
-  }, [mode, operatorId, gameCode, from, to])
+  }, [operatorId, gameCode, from, to])
 
   const fetchStats = useCallback(async () => {
     const params = buildParams()
@@ -108,7 +109,9 @@ function SessionStats() {
       const { data } =
         mode === 'operator'
           ? await getStatsByOperator(params)
-          : await getStatsByGame(params)
+          : mode === 'game'
+            ? await getStatsByGame(params)
+            : await getSessionStatsOverview(params)
 
       setSummary(data.summary || null)
       setByPlayer(Array.isArray(data.byPlayer) ? data.byPlayer : [])
@@ -132,7 +135,9 @@ function SessionStats() {
 
   useEffect(() => {
     const hasRequired =
-      (mode === 'operator' && operatorId) || (mode === 'game' && gameCode)
+      mode === 'all' ||
+      (mode === 'operator' && operatorId) ||
+      (mode === 'game' && gameCode)
     if (hasRequired) {
       fetchStats()
     }
@@ -184,7 +189,7 @@ function SessionStats() {
 
       <PageHeader
         title="Session Stats"
-        description="Win/loss breakdown by operator or game"
+        description="Session totals and win/loss breakdown across operators and games"
       />
 
       <div className="flex flex-wrap gap-2 mb-4">
@@ -241,7 +246,28 @@ function SessionStats() {
         <LoadingSpinner />
       ) : loaded && summary ? (
         <>
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-4">
+            <SummaryCard
+              label="Total Sessions"
+              value={summary.totalSessions ?? 0}
+              icon={Layers}
+              color="#6366f1"
+            />
+            <SummaryCard
+              label="Active Sessions"
+              value={summary.activeSessions ?? 0}
+              icon={Activity}
+              color="#059669"
+            />
+            <SummaryCard
+              label="Unique Players"
+              value={summary.uniquePlayers ?? 0}
+              icon={Users}
+              color="#3b82f6"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-4">
             <SummaryCard label="Total Rounds" value={summary.totalRounds ?? 0} icon={RotateCcw} color="#6366f1" />
             <SummaryCard label="Wins" value={summary.wins ?? 0} tone="win" icon={TrendingUp} color="#059669" />
             <SummaryCard label="Losses" value={summary.losses ?? 0} tone="loss" icon={TrendingDown} color="#dc2626" />

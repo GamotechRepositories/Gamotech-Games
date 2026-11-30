@@ -1,5 +1,9 @@
 import Game from '../model/games.js'
 import Operator from '../model/operator.js'
+import {
+  getPlayersFromOperations,
+  getSessionStats as fetchOperationsStats,
+} from '../services/sessionApi.js'
 
 const handleError = (res, error, statusCode = 500) => {
   res.status(statusCode).json({
@@ -10,11 +14,27 @@ const handleError = (res, error, statusCode = 500) => {
 
 export const getDashboardStats = async (req, res) => {
   try {
-    const [totalOperators, totalGames, games] = await Promise.all([
-      Operator.countDocuments(),
-      Game.countDocuments(),
-      Game.find().select('name code category status').sort({ sortOrder: 1, createdAt: -1 }).limit(5),
-    ])
+    const startOfToday = new Date()
+    startOfToday.setHours(0, 0, 0, 0)
+
+    const [totalOperators, totalGames, games, overallStatsRes, todayStatsRes] =
+      await Promise.all([
+        Operator.countDocuments(),
+        Game.countDocuments(),
+        Game.find()
+          .select('name code category status')
+          .sort({ sortOrder: 1, createdAt: -1 })
+          .limit(5),
+        fetchOperationsStats().catch(() => null),
+        fetchOperationsStats({ from: startOfToday.toISOString() }).catch(
+          () => null
+        ),
+      ])
+
+    const overallSummary = overallStatsRes?.data?.summary || {}
+    const todaySummary = todayStatsRes?.data?.summary || {}
+    const totalBet = Number(overallSummary.totalBet || 0)
+    const totalPayout = Number(overallSummary.totalPayout || 0)
 
     const share = games.length ? Math.round(100 / games.length) : 0
     const topGames = games.map((game) => ({
@@ -29,12 +49,12 @@ export const getDashboardStats = async (req, res) => {
       stats: {
         totalOperators,
         totalGames,
-        totalPlayers: 0,
-        totalRevenue: 0,
-        betsToday: 0,
-        winsToday: 0,
-        activeSessions: 0,
-        apiCalls: 0,
+        totalPlayers: Number(overallSummary.uniquePlayers || 0),
+        totalRevenue: Math.round((totalBet - totalPayout) * 100) / 100,
+        betsToday: Number(todaySummary.totalBet || 0),
+        winsToday: Number(todaySummary.totalPayout || 0),
+        activeSessions: Number(overallSummary.activeSessions || 0),
+        apiCalls: Number(overallSummary.totalRounds || 0),
         trends: {
           totalOperators: 0,
           totalGames: 0,
@@ -59,13 +79,43 @@ export const getDashboardStats = async (req, res) => {
 
 export const getPlayers = async (req, res) => {
   try {
+    const params = {}
+    if (req.query.operatorId) params.operatorId = req.query.operatorId
+    if (req.query.search) params.search = req.query.search
+
+    const [{ data }, operators] = await Promise.all([
+      getPlayersFromOperations(params),
+      Operator.find().select('partner_code operator_name').lean(),
+    ])
+
+    const operatorNameMap = new Map(
+      operators.map((op) => [op.partner_code, op.operator_name])
+    )
+
+    const players = (data?.players || []).map((player) => ({
+      ...player,
+      operatorName: operatorNameMap.get(player.operator) || player.operator,
+      joined: player.joinedAt
+        ? new Date(player.joinedAt).toLocaleDateString('en-IN', {
+            day: '2-digit',
+            month: 'short',
+            year: 'numeric',
+          })
+        : '—',
+    }))
+
     res.status(200).json({
       success: true,
-      count: 0,
-      players: [],
+      count: players.length,
+      players,
     })
   } catch (error) {
-    handleError(res, error)
+    const status = error.response?.status || 500
+    const message = error.response?.data?.message || error.message
+    res.status(status).json({
+      success: false,
+      message,
+    })
   }
 }
 

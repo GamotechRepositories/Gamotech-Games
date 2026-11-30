@@ -79,17 +79,17 @@ function SessionDetails() {
       {
         key: 'createdAt',
         label: 'Time',
-        render: (row) =>
-          row.createdAt
-            ? new Date(row.createdAt).toLocaleString('en-IN')
-            : '—',
+        render: (row) => {
+          const ts = row.createdAt || row.created_at
+          return ts ? new Date(ts).toLocaleString('en-IN') : '—'
+        },
       },
       {
         key: 'event',
         label: 'Event',
         render: (row) => (
           <span className="inline-flex px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 text-xs font-semibold">
-            {row.event || '—'}
+            {row.event || row.event_type || '—'}
           </span>
         ),
       },
@@ -97,12 +97,12 @@ function SessionDetails() {
         key: 'eventId',
         label: 'Event ID',
         className: 'font-mono text-xs',
-        render: (row) => row.eventId || '—',
+        render: (row) => row.eventId || row.event_data?.tranid || row._id || '—',
       },
       {
         key: 'payload',
         label: 'Payload',
-        render: (row) => <PayloadCell payload={row.payload} />,
+        render: (row) => <PayloadCell payload={row.payload || row.event_data} />,
       },
     ],
     []
@@ -116,7 +116,7 @@ function SessionDetails() {
   }
   if (!session) return null
 
-  const gameCode = session.gameCode || session.game?.code
+  const gameCode = session.gameCode || session.gid || session.game?.code
   const gameQuery = gameCode ? `?gameCode=${encodeURIComponent(gameCode)}` : ''
 
   return (
@@ -141,12 +141,26 @@ function SessionDetails() {
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 mb-6">
-          <DetailItem label="Operator ID" value={session.operatorId} />
-          <DetailItem label="Game Code" value={gameCode} />
-          <DetailItem label="Game ID" value={session.gameId || session.game?._id} />
+          <DetailItem
+            label="Partner Code"
+            value={session.partner_code || session.operatorId}
+          />
+          <DetailItem
+            label="Game"
+            value={
+              session.gameName && gameCode
+                ? `${session.gameName} (${gameCode})`
+                : gameCode
+            }
+          />
+          <DetailItem
+            label="Game ID"
+            value={session.gameId || session.metadata?.game_id || session.game?._id}
+          />
           <DetailItem
             label="Player ID"
             value={
+              session.user_id ||
               session.playerId ||
               session.externalPlayerId ||
               session.player?.playerId
@@ -154,11 +168,30 @@ function SessionDetails() {
           />
           <DetailItem
             label="Player Username"
-            value={session.playerUsername || session.player?.username}
+            value={
+              session.username ||
+              session.playerUsername ||
+              session.player?.username
+            }
           />
-          <DetailItem label="Session Token" value={session.sessionToken} />
+          <DetailItem
+            label="Session Token"
+            value={session.sessionToken || session.session_token}
+          />
           <DetailItem label="Currency" value={session.currency} />
-          <DetailItem label="Last Event ID" value={session.lastEventId} />
+          <DetailItem label="Language" value={session.lang} />
+          <DetailItem label="External Session (extsess)" value={session.extsess} />
+          <DetailItem label="IP Address" value={session.ip_address} />
+          <DetailItem label="Callback URL" value={session.callback_url} />
+          <DetailItem label="Close URL" value={session.close_url} />
+          <DetailItem
+            label="Started"
+            value={
+              session.started_at
+                ? new Date(session.started_at).toLocaleString('en-IN')
+                : null
+            }
+          />
           <DetailItem
             label="Created"
             value={
@@ -168,22 +201,23 @@ function SessionDetails() {
             }
           />
           <DetailItem
-            label="Updated"
-            value={
-              session.updatedAt
-                ? new Date(session.updatedAt).toLocaleString('en-IN')
-                : null
-            }
-          />
-          <DetailItem
             label="Expires"
             value={
-              session.expiresAt
-                ? new Date(session.expiresAt).toLocaleString('en-IN')
+              session.expires_at || session.expiresAt
+                ? new Date(session.expires_at || session.expiresAt).toLocaleString('en-IN')
                 : null
             }
           />
         </div>
+
+        {(session.launch_url || session.launchUrl) && (
+          <div className="border-t border-slate-200 pt-4 mb-4">
+            <p className="text-sm font-semibold text-slate-900 mb-2">Launch URL</p>
+            <p className="text-xs font-mono bg-slate-50 border border-slate-200 rounded-xl p-3 break-all text-slate-700">
+              {session.launch_url || session.launchUrl}
+            </p>
+          </div>
+        )}
 
         {session.gameContext && Object.keys(session.gameContext).length > 0 && (
           <div className="border-t border-slate-200 pt-4 mb-4">

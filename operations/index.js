@@ -1,6 +1,7 @@
 import 'dotenv/config'
 import express from 'express'
 import connectDB from './config/db.js'
+import adminSessionRouter from './routes/adminSessionRoute.js'
 import sessionRouter from './routes/sessionRoute.js'
 import walletRouter from './routes/walletRoute.js'
 
@@ -20,6 +21,7 @@ app.get('/health', (req, res) => {
   })
 })
 
+app.use('/api/v1/admin/sessions', adminSessionRouter)
 app.use('/api/v1/wallet', walletRouter)
 app.use('/', sessionRouter)
 

@@ -1,6 +1,10 @@
 function StatusBadge({ status }) {
   const styles = {
     ACTIVE: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    CREATED: 'bg-sky-50 text-sky-700 border-sky-200',
+    CLOSED: 'bg-slate-100 text-slate-600 border-slate-200',
+    EXPIRED: 'bg-amber-50 text-amber-700 border-amber-200',
+    FAILED: 'bg-red-50 text-red-700 border-red-200',
     INACTIVE: 'bg-slate-100 text-slate-600 border-slate-200',
     MAINTENANCE: 'bg-amber-50 text-amber-700 border-amber-200',
     SUSPENDED: 'bg-red-50 text-red-700 border-red-200',

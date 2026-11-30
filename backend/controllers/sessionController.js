@@ -2,32 +2,20 @@ import {
   getEventsByGame as fetchEventsByGame,
   getEventsByOperator as fetchEventsByOperator,
   getSessionById as fetchSessionById,
+  getSessionStats as fetchSessionStats,
   getStatsByGame as fetchStatsByGame,
   getStatsByOperator as fetchStatsByOperator,
   listSessions as fetchSessions,
   trackSessionByToken,
 } from '../services/sessionApi.js'
-import { isSessionAdminKeyConfigured } from '../utils/sessionAdminKey.js'
 
 const forwardError = (res, error) => {
   const status = error.response?.status || 500
   const payload = error.response?.data || {
     success: false,
-    message: error.message || 'Session service request failed',
+    message: error.message || 'Operations session request failed',
   }
   res.status(status).json(payload)
-}
-
-const ensureConfigured = (res) => {
-  if (!isSessionAdminKeyConfigured()) {
-    res.status(503).json({
-      success: false,
-      message:
-        'Session service is not configured. Set ADMIN_API_KEY in backend/.env to the same value as Session Service ADMIN_API_KEY.',
-    })
-    return false
-  }
-  return true
 }
 
 const pickQuery = (query, keys) => {
@@ -41,8 +29,6 @@ const pickQuery = (query, keys) => {
 }
 
 export const listSessions = async (req, res) => {
-  if (!ensureConfigured(res)) return
-
   try {
     const params = pickQuery(req.query, [
       'page',
@@ -50,6 +36,8 @@ export const listSessions = async (req, res) => {
       'operatorId',
       'status',
       'gameCode',
+      'from',
+      'to',
     ])
     const { data } = await fetchSessions(params)
     res.status(200).json(data)
@@ -59,8 +47,6 @@ export const listSessions = async (req, res) => {
 }
 
 export const trackSession = async (req, res) => {
-  if (!ensureConfigured(res)) return
-
   try {
     const { sessionToken } = req.query
     if (!sessionToken) {
@@ -77,9 +63,17 @@ export const trackSession = async (req, res) => {
   }
 }
 
-export const getStatsByOperator = async (req, res) => {
-  if (!ensureConfigured(res)) return
+export const getSessionStats = async (req, res) => {
+  try {
+    const params = pickQuery(req.query, ['operatorId', 'gameCode', 'from', 'to'])
+    const { data } = await fetchSessionStats(params)
+    res.status(200).json(data)
+  } catch (error) {
+    forwardError(res, error)
+  }
+}
 
+export const getStatsByOperator = async (req, res) => {
   try {
     const params = pickQuery(req.query, ['operatorId', 'gameCode', 'from', 'to'])
     if (!params.operatorId) {
@@ -97,8 +91,6 @@ export const getStatsByOperator = async (req, res) => {
 }
 
 export const getStatsByGame = async (req, res) => {
-  if (!ensureConfigured(res)) return
-
   try {
     const params = pickQuery(req.query, ['gameCode', 'operatorId', 'from', 'to'])
     if (!params.gameCode) {
@@ -116,8 +108,6 @@ export const getStatsByGame = async (req, res) => {
 }
 
 export const getEventsByOperator = async (req, res) => {
-  if (!ensureConfigured(res)) return
-
   try {
     const params = pickQuery(req.query, [
       'operatorId',
@@ -143,8 +133,6 @@ export const getEventsByOperator = async (req, res) => {
 }
 
 export const getEventsByGame = async (req, res) => {
-  if (!ensureConfigured(res)) return
-
   try {
     const params = pickQuery(req.query, [
       'gameCode',
@@ -170,8 +158,6 @@ export const getEventsByGame = async (req, res) => {
 }
 
 export const getSessionById = async (req, res) => {
-  if (!ensureConfigured(res)) return
-
   try {
     const { sessionId } = req.params
     const { data } = await fetchSessionById(sessionId)

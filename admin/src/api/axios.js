@@ -20,7 +20,7 @@ export const loginAdmin = (email, password) =>
 
 export const getDashboardStats = () => api.get('/dashboard/stats')
 
-export const getPlayers = () => api.get('/players')
+export const getPlayers = (params) => api.get('/players', { params })
 
 export const getTransactions = () => api.get('/transactions')
 

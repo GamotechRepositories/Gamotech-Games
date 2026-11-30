@@ -1,14 +1,12 @@
+import 'dotenv/config'
 import cors from 'cors'
 import express from 'express'
-import dotenv from 'dotenv'
 import connectDB from './config/db.js'
 import reportRouter from './routes/reportRoute.js'
 import adminRouter from './routes/adminRoute.js'
 import gameRouter from './routes/gameRoute.js'
 import operatorRouter from './routes/operatorRoute.js'
 import sessionRouter from './routes/sessionRoute.js'
-
-dotenv.config()
 
 const app = express()
 

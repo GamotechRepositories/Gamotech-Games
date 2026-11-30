@@ -1,17 +1,24 @@
 import axios from 'axios'
-import { getSessionAdminKey } from '../utils/sessionAdminKey.js'
+
+const getOperationsBaseUrl = () =>
+  (
+    process.env.OPERATIONS_API_URL ||
+    process.env.SESSION_API_URL ||
+    'http://localhost:3000'
+  ).replace(/\/+$/, '')
 
 const sessionApi = axios.create({
-  baseURL: process.env.SESSION_API_URL || 'https://api.dpbossking.com',
   headers: {
     'Content-Type': 'application/json',
   },
+  timeout: 10000,
 })
 
 sessionApi.interceptors.request.use((config) => {
-  const adminKey = getSessionAdminKey()
-  if (adminKey) {
-    config.headers['X-Admin-Key'] = adminKey
+  config.baseURL = getOperationsBaseUrl()
+  const internalKey = process.env.INTERNAL_SERVICE_KEY?.trim()
+  if (internalKey) {
+    config.headers['X-Internal-Key'] = internalKey
   }
   return config
 })
@@ -26,6 +33,12 @@ export const trackSessionByToken = (sessionToken) =>
 
 export const getSessionById = (sessionId) =>
   sessionApi.get(`/api/v1/admin/sessions/${sessionId}`)
+
+export const getSessionStats = (params) =>
+  sessionApi.get('/api/v1/admin/sessions/stats', { params })
+
+export const getPlayersFromOperations = (params) =>
+  sessionApi.get('/api/v1/admin/sessions/players', { params })
 
 export const getStatsByOperator = (params) =>
   sessionApi.get('/api/v1/admin/sessions/stats/by-operator', { params })

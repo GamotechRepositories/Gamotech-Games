@@ -1,0 +1,735 @@
+import crypto from 'crypto'
+import mongoose from 'mongoose'
+import PlayerSession from '../model/playerSession.js'
+import SessionEvent from '../model/sessionEvent.js'
+
+const verifyInternalKey = (req) => {
+  const expectedKey = process.env.INTERNAL_SERVICE_KEY?.trim()
+  if (!expectedKey) return true
+
+  const providedKey = String(req.headers['x-internal-key'] || '')
+  const a = Buffer.from(providedKey)
+  const b = Buffer.from(expectedKey)
+  return a.length === b.length && crypto.timingSafeEqual(a, b)
+}
+
+const escapeRegex = (value) =>
+  String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+const serializeSession = (doc) => {
+  if (!doc) return null
+  const s = doc.toObject ? doc.toObject() : doc
+  const gameCode = s.metadata?.game_code || s.gid || null
+  const gameId = s.metadata?.game_id || null
+
+  return {
+    ...s,
+    sessionId: String(s._id),
+    operatorId: s.partner_code,
+    gameCode,
+    gameId,
+    gameName: s.metadata?.game_name || null,
+    playerId: s.user_id || null,
+    playerUsername: s.username || null,
+    ...(s.session_token ? { sessionToken: s.session_token } : {}),
+  }
+}
+
+const serializeSessionEvent = (doc) => {
+  const e = doc.toObject ? doc.toObject() : doc
+  return {
+    ...e,
+    createdAt: e.created_at || e.createdAt,
+    event: e.event_type,
+    eventId: e.event_data?.tranid || String(e._id),
+    payload: e.event_data || {},
+  }
+}
+
+const classifyRoundResult = (eventData = {}) => {
+  const bet = Number(eventData.bet || 0)
+  const win = Number(eventData.win || 0)
+  const ttype = Number(eventData.ttype || 1)
+
+  if (ttype === 2 || eventData.game_type === 'refund') return 'DRAW'
+  if (win > bet) return 'WIN'
+  if (bet > 0 && win < bet) return 'LOSS'
+  if (bet > 0 && win === bet) return 'DRAW'
+  return 'UNKNOWN'
+}
+
+const buildDateRangeFilter = (from, to, field = 'createdAt') => {
+  const range = {}
+  if (from) {
+    const d = new Date(from)
+    if (!Number.isNaN(d.getTime())) range.$gte = d
+  }
+  if (to) {
+    const d = new Date(to)
+    if (!Number.isNaN(d.getTime())) range.$lte = d
+  }
+  return Object.keys(range).length ? { [field]: range } : {}
+}
+
+const buildSessionFilter = ({ operatorId, status, gameCode, from, to }) => {
+  const filter = {
+    ...buildDateRangeFilter(from, to, 'createdAt'),
+  }
+
+  if (operatorId) {
+    filter.partner_code = String(operatorId).trim().toUpperCase()
+  }
+
+  if (status) {
+    filter.status = String(status).trim().toLowerCase()
+  }
+
+  if (gameCode) {
+    const escaped = escapeRegex(String(gameCode).trim())
+    const regex = new RegExp(`^${escaped}$`, 'i')
+    filter.$or = [{ gid: regex }, { 'metadata.game_code': regex }]
+  }
+
+  return filter
+}
+
+export const listAdminSessions = async (req, res) => {
+  try {
+    if (!verifyInternalKey(req)) {
+      return res.status(401).json({
+        success: false,
+        message: 'Unauthorized internal request',
+      })
+    }
+
+    const page = Math.max(1, Number(req.query.page) || 1)
+    const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 20))
+    const filter = buildSessionFilter({
+      operatorId: req.query.operatorId,
+      status: req.query.status,
+      gameCode: req.query.gameCode,
+      from: req.query.from,
+      to: req.query.to,
+    })
+
+    const [rows, total] = await Promise.all([
+      PlayerSession.find(filter)
+        .select('+session_token')
+        .sort({ createdAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .lean(),
+      PlayerSession.countDocuments(filter),
+    ])
+
+    res.status(200).json({
+      success: true,
+      sessions: rows.map(serializeSession),
+      total,
+      page,
+      limit,
+      totalPages: Math.max(1, Math.ceil(total / limit)),
+    })
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      message: error.message || 'Failed to list sessions',
+    })
+  }
+}
+
+export const trackAdminSession = async (req, res) => {
+  try {
+    if (!verifyInternalKey(req)) {
+      return res.status(401).json({
+        success: false,
+        message: 'Unauthorized internal request',
+      })
+    }
+
+    const token = String(req.query.sessionToken || '').trim()
+    if (!token) {
+      return res.status(400).json({
+        success: false,
+        message: 'sessionToken query parameter is required',
+      })
+    }
+
+    const query = mongoose.Types.ObjectId.isValid(token)
+      ? { $or: [{ session_token: token }, { _id: token }] }
+      : { session_token: token }
+
+    const session = await PlayerSession.findOne(query)
+      .select('+session_token')
+      .lean()
+
+    if (!session) {
+      return res.status(404).json({
+        success: false,
+        message: 'Session not found for this token',
+      })
+    }
+
+    res.status(200).json({
+      success: true,
+      session: serializeSession(session),
+    })
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      message: error.message || 'Failed to track session',
+    })
+  }
+}
+
+export const getAdminSessionById = async (req, res) => {
+  try {
+    if (!verifyInternalKey(req)) {
+      return res.status(401).json({
+        success: false,
+        message: 'Unauthorized internal request',
+      })
+    }
+
+    const { sessionId } = req.params
+    if (!mongoose.Types.ObjectId.isValid(sessionId)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid session ID',
+      })
+    }
+
+    const [session, events] = await Promise.all([
+      PlayerSession.findById(sessionId).select('+session_token').lean(),
+      SessionEvent.find({ session_id: sessionId })
+        .sort({ created_at: -1 })
+        .lean(),
+    ])
+
+    if (!session) {
+      return res.status(404).json({
+        success: false,
+        message: 'Session not found',
+      })
+    }
+
+    res.status(200).json({
+      success: true,
+      session: serializeSession(session),
+      events: events.map(serializeSessionEvent),
+    })
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      message: error.message || 'Failed to load session details',
+    })
+  }
+}
+
+const buildSessionStatsPayload = async ({
+  operatorId,
+  gameCode,
+  from,
+  to,
+}) => {
+  const sessionFilter = buildSessionFilter({
+    operatorId,
+    gameCode,
+    from,
+    to,
+  })
+
+  const [sessionStatusGroups, distinctPlayers, matchingSessions] =
+    await Promise.all([
+      PlayerSession.aggregate([
+        { $match: sessionFilter },
+        { $group: { _id: '$status', count: { $sum: 1 } } },
+      ]),
+      PlayerSession.distinct('user_id', {
+        ...sessionFilter,
+        user_id: { $nin: [null, ''] },
+      }),
+      gameCode || operatorId
+        ? PlayerSession.find(sessionFilter)
+            .select('_id user_id username partner_code gid metadata currency')
+            .lean()
+        : Promise.resolve([]),
+    ])
+
+  const statusCounts = {
+    created: 0,
+    active: 0,
+    closed: 0,
+    expired: 0,
+    failed: 0,
+  }
+  let totalSessions = 0
+  for (const grp of sessionStatusGroups) {
+    const key = String(grp._id || '').toLowerCase()
+    if (key in statusCounts) statusCounts[key] = grp.count
+    totalSessions += grp.count
+  }
+
+  const eventFilter = {
+    event_type: 'callback_received',
+    'event_data.opType': 2052,
+    'event_data.status': true,
+    ...buildDateRangeFilter(from, to, 'created_at'),
+  }
+
+  if (operatorId) {
+    eventFilter['event_data.partner_code'] = String(operatorId)
+      .trim()
+      .toUpperCase()
+  }
+
+  if (gameCode) {
+    const escaped = escapeRegex(String(gameCode).trim())
+    const regex = new RegExp(`^${escaped}$`, 'i')
+    const sessionIds = matchingSessions.map((s) => s._id)
+    eventFilter.$or = [
+      { 'event_data.gid': regex },
+      ...(sessionIds.length ? [{ session_id: { $in: sessionIds } }] : []),
+    ]
+  }
+
+  const transferEvents = await SessionEvent.find(eventFilter)
+    .sort({ created_at: -1 })
+    .lean()
+
+  const sessionIdsNeeded = Array.from(
+    new Set(transferEvents.map((e) => String(e.session_id)))
+  )
+  const sessionsForEvents = sessionIdsNeeded.length
+    ? await PlayerSession.find({ _id: { $in: sessionIdsNeeded } })
+        .select('user_id username partner_code currency')
+        .lean()
+    : []
+
+  const sessionMap = new Map(
+    sessionsForEvents.map((s) => [String(s._id), s])
+  )
+
+  let totalRounds = 0
+  let wins = 0
+  let losses = 0
+  let draws = 0
+  let unknown = 0
+  let totalBet = 0
+  let totalPayout = 0
+  const playerMap = new Map()
+
+  for (const ev of transferEvents) {
+    const data = ev.event_data || {}
+    const bet = Number(data.bet || 0)
+    const win = Number(data.win || 0)
+    const ttype = Number(data.ttype || 1)
+    const isRefund = ttype === 2 || data.game_type === 'refund'
+
+    const sess = sessionMap.get(String(ev.session_id))
+    const playerId = sess?.user_id || sess?.username || 'unknown'
+    const playerUsername = sess?.username || playerId
+
+    if (!playerMap.has(playerId)) {
+      playerMap.set(playerId, {
+        playerId,
+        playerUsername,
+        totalRounds: 0,
+        wins: 0,
+        losses: 0,
+        draws: 0,
+        totalBet: 0,
+        totalPayout: 0,
+        netPayout: 0,
+      })
+    }
+
+    const playerRow = playerMap.get(playerId)
+
+    if (isRefund) {
+      totalBet -= bet
+      playerRow.totalBet -= bet
+      playerRow.netPayout = playerRow.totalPayout - playerRow.totalBet
+      continue
+    }
+
+    const result = classifyRoundResult(data)
+    totalRounds += 1
+    totalBet += bet
+    totalPayout += win
+
+    playerRow.totalRounds += 1
+    playerRow.totalBet += bet
+    playerRow.totalPayout += win
+    playerRow.netPayout = playerRow.totalPayout - playerRow.totalBet
+
+    if (result === 'WIN') {
+      wins += 1
+      playerRow.wins += 1
+    } else if (result === 'LOSS') {
+      losses += 1
+      playerRow.losses += 1
+    } else if (result === 'DRAW') {
+      draws += 1
+      playerRow.draws += 1
+    } else {
+      unknown += 1
+    }
+  }
+
+  const byPlayer = Array.from(playerMap.values()).sort(
+    (a, b) => b.totalBet - a.totalBet || b.totalRounds - a.totalRounds
+  )
+
+  return {
+    summary: {
+      totalSessions,
+      activeSessions: statusCounts.active,
+      createdSessions: statusCounts.created,
+      closedSessions: statusCounts.closed,
+      expiredSessions: statusCounts.expired,
+      failedSessions: statusCounts.failed,
+      uniquePlayers: distinctPlayers.length,
+      totalRounds,
+      wins,
+      losses,
+      draws,
+      unknown,
+      totalBet: Math.round(totalBet * 100) / 100,
+      totalPayout: Math.round(totalPayout * 100) / 100,
+    },
+    byPlayer,
+  }
+}
+
+export const getAdminSessionStats = async (req, res) => {
+  try {
+    if (!verifyInternalKey(req)) {
+      return res.status(401).json({
+        success: false,
+        message: 'Unauthorized internal request',
+      })
+    }
+
+    const stats = await buildSessionStatsPayload({
+      operatorId: req.query.operatorId,
+      gameCode: req.query.gameCode,
+      from: req.query.from,
+      to: req.query.to,
+    })
+
+    res.status(200).json({
+      success: true,
+      ...stats,
+    })
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      message: error.message || 'Failed to compute session stats',
+    })
+  }
+}
+
+export const getAdminRoundEvents = async (req, res) => {
+  try {
+    if (!verifyInternalKey(req)) {
+      return res.status(401).json({
+        success: false,
+        message: 'Unauthorized internal request',
+      })
+    }
+
+    const page = Math.max(1, Number(req.query.page) || 1)
+    const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 20))
+    const resultFilter = req.query.result
+      ? String(req.query.result).trim().toUpperCase()
+      : ''
+
+    const eventFilter = {
+      event_type: 'callback_received',
+      'event_data.opType': 2052,
+      ...buildDateRangeFilter(req.query.from, req.query.to, 'created_at'),
+    }
+
+    if (req.query.operatorId) {
+      eventFilter['event_data.partner_code'] = String(req.query.operatorId)
+        .trim()
+        .toUpperCase()
+    }
+
+    if (req.query.gameCode) {
+      const escaped = escapeRegex(String(req.query.gameCode).trim())
+      const regex = new RegExp(`^${escaped}$`, 'i')
+      const matchingSessions = await PlayerSession.find({
+        $or: [{ gid: regex }, { 'metadata.game_code': regex }],
+      })
+        .select('_id')
+        .lean()
+      const sessionIds = matchingSessions.map((s) => s._id)
+      eventFilter.$or = [
+        { 'event_data.gid': regex },
+        ...(sessionIds.length ? [{ session_id: { $in: sessionIds } }] : []),
+      ]
+    }
+
+    const rawEvents = await SessionEvent.find(eventFilter)
+      .sort({ created_at: -1 })
+      .lean()
+
+    const sessionIds = Array.from(
+      new Set(rawEvents.map((e) => String(e.session_id)))
+    )
+    const sessions = sessionIds.length
+      ? await PlayerSession.find({ _id: { $in: sessionIds } })
+          .select('user_id username partner_code gid currency metadata')
+          .lean()
+      : []
+
+    const sessionMap = new Map(sessions.map((s) => [String(s._id), s]))
+
+    const mapped = rawEvents
+      .map((ev) => {
+        const data = ev.event_data || {}
+        const sess = sessionMap.get(String(ev.session_id))
+        const result = classifyRoundResult(data)
+        return {
+          _id: ev._id,
+          createdAt: ev.created_at,
+          playerUsername: sess?.username || '—',
+          playerId: sess?.user_id || '—',
+          gameCode: data.gid || sess?.metadata?.game_code || sess?.gid || '—',
+          operatorId: data.partner_code || sess?.partner_code || '—',
+          result,
+          betAmount: Number(data.bet || 0),
+          payout: Number(data.win || 0),
+          currency: sess?.currency || 'INR',
+          roundId: data.roundid || data.tranid || '—',
+          sessionId: String(ev.session_id),
+          payload: data,
+        }
+      })
+      .filter((item) => (!resultFilter ? true : item.result === resultFilter))
+
+    const total = mapped.length
+    const totalPages = Math.max(1, Math.ceil(total / limit))
+    const paged = mapped.slice((page - 1) * limit, page * limit)
+
+    res.status(200).json({
+      success: true,
+      events: paged,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages,
+      },
+    })
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      message: error.message || 'Failed to load round events',
+    })
+  }
+}
+
+export const getAdminPlayers = async (req, res) => {
+  try {
+    if (!verifyInternalKey(req)) {
+      return res.status(401).json({
+        success: false,
+        message: 'Unauthorized internal request',
+      })
+    }
+
+    const match = {}
+    if (req.query.operatorId) {
+      match.partner_code = String(req.query.operatorId).trim().toUpperCase()
+    }
+    if (req.query.search) {
+      const escaped = escapeRegex(String(req.query.search).trim())
+      const regex = new RegExp(escaped, 'i')
+      match.$or = [{ username: regex }, { user_id: regex }]
+    }
+
+    const aggregatedPlayers = await PlayerSession.aggregate([
+      { $match: match },
+      { $sort: { createdAt: -1 } },
+      {
+        $group: {
+          _id: {
+            partner_code: '$partner_code',
+            playerKey: { $ifNull: ['$user_id', '$username'] },
+          },
+          user_id: { $first: '$user_id' },
+          username: { $first: '$username' },
+          partner_code: { $first: '$partner_code' },
+          currency: { $first: '$currency' },
+          lastGameName: { $first: '$metadata.game_name' },
+          lastGameCode: { $first: '$metadata.game_code' },
+          lastGid: { $first: '$gid' },
+          lastSessionId: { $first: '$_id' },
+          lastStatus: { $first: '$status' },
+          totalSessions: { $sum: 1 },
+          activeSessions: {
+            $sum: { $cond: [{ $eq: ['$status', 'active'] }, 1, 0] },
+          },
+          joinedAt: { $min: '$createdAt' },
+          lastActiveAt: { $max: '$createdAt' },
+          sessionIds: { $push: '$_id' },
+        },
+      },
+      { $sort: { lastActiveAt: -1 } },
+    ])
+
+    const allSessionIds = aggregatedPlayers.flatMap((p) => p.sessionIds)
+
+    const [latestBalances, roundStats] = allSessionIds.length
+      ? await Promise.all([
+          SessionEvent.aggregate([
+            {
+              $match: {
+                session_id: { $in: allSessionIds },
+                event_type: 'callback_received',
+                'event_data.status': true,
+                'event_data.balance': { $type: 'number' },
+              },
+            },
+            { $sort: { created_at: -1 } },
+            {
+              $group: {
+                _id: '$session_id',
+                balance: { $first: '$event_data.balance' },
+                createdAt: { $first: '$created_at' },
+              },
+            },
+          ]),
+          SessionEvent.aggregate([
+            {
+              $match: {
+                session_id: { $in: allSessionIds },
+                event_type: 'callback_received',
+                'event_data.opType': 2052,
+                'event_data.status': true,
+              },
+            },
+            {
+              $group: {
+                _id: '$session_id',
+                rounds: {
+                  $sum: {
+                    $cond: [
+                      {
+                        $or: [
+                          { $eq: ['$event_data.ttype', 2] },
+                          { $eq: ['$event_data.game_type', 'refund'] },
+                        ],
+                      },
+                      0,
+                      1,
+                    ],
+                  },
+                },
+                totalBet: {
+                  $sum: {
+                    $cond: [
+                      {
+                        $or: [
+                          { $eq: ['$event_data.ttype', 2] },
+                          { $eq: ['$event_data.game_type', 'refund'] },
+                        ],
+                      },
+                      { $multiply: [{ $ifNull: ['$event_data.bet', 0] }, -1] },
+                      { $ifNull: ['$event_data.bet', 0] },
+                    ],
+                  },
+                },
+                totalPayout: {
+                  $sum: {
+                    $cond: [
+                      {
+                        $or: [
+                          { $eq: ['$event_data.ttype', 2] },
+                          { $eq: ['$event_data.game_type', 'refund'] },
+                        ],
+                      },
+                      0,
+                      { $ifNull: ['$event_data.win', 0] },
+                    ],
+                  },
+                },
+              },
+            },
+          ]),
+        ])
+      : [[], []]
+
+    const balanceBySession = new Map(
+      latestBalances.map((b) => [String(b._id), b])
+    )
+    const statsBySession = new Map(
+      roundStats.map((r) => [String(r._id), r])
+    )
+
+    const players = aggregatedPlayers.map((p) => {
+      let balance = null
+      let balanceTs = 0
+      let totalRounds = 0
+      let totalBet = 0
+      let totalPayout = 0
+
+      for (const sid of p.sessionIds) {
+        const key = String(sid)
+        const b = balanceBySession.get(key)
+        if (b) {
+          const ts = new Date(b.createdAt).getTime()
+          if (ts >= balanceTs) {
+            balanceTs = ts
+            balance = b.balance
+          }
+        }
+
+        const st = statsBySession.get(key)
+        if (st) {
+          totalRounds += st.rounds || 0
+          totalBet += st.totalBet || 0
+          totalPayout += st.totalPayout || 0
+        }
+      }
+
+      const lastGame =
+        p.lastGameName && (p.lastGameCode || p.lastGid)
+          ? `${p.lastGameName} (${p.lastGameCode || p.lastGid})`
+          : p.lastGameName || p.lastGameCode || p.lastGid || '—'
+
+      return {
+        id: p.user_id || p.username,
+        name: p.username || p.user_id || '—',
+        operator: p.partner_code,
+        game: lastGame,
+        currency: p.currency || 'INR',
+        balance: balance ?? 0,
+        hasBalance: balance !== null,
+        totalSessions: p.totalSessions,
+        activeSessions: p.activeSessions,
+        totalRounds,
+        totalBet: Math.round(totalBet * 100) / 100,
+        totalPayout: Math.round(totalPayout * 100) / 100,
+        status: p.activeSessions > 0 ? 'active' : p.lastStatus || 'inactive',
+        joinedAt: p.joinedAt,
+        lastActiveAt: p.lastActiveAt,
+        lastSessionId: String(p.lastSessionId),
+      }
+    })
+
+    res.status(200).json({
+      success: true,
+      count: players.length,
+      players,
+    })
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      message: error.message || 'Failed to load players',
+    })
+  }
+}
