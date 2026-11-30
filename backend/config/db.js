@@ -1,5 +1,6 @@
 import mongoose from 'mongoose'
 import dotenv from 'dotenv'
+import Operator from '../model/operator.js'
 
 dotenv.config()
 
@@ -16,6 +17,9 @@ const connectDB = async () => {
   try {
     await mongoose.connect(uri)
     console.log('MongoDB connected')
+    await Operator.syncIndexes().catch((err) => {
+      console.warn('Operator index sync warning:', err.message)
+    })
   } catch (error) {
     if (error.code === 8000 || error.codeName === 'AtlasError') {
       console.error(
