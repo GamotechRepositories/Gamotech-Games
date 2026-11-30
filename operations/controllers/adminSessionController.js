@@ -3,14 +3,28 @@ import mongoose from 'mongoose'
 import PlayerSession from '../model/playerSession.js'
 import SessionEvent from '../model/sessionEvent.js'
 
-const verifyInternalKey = (req) => {
-  const expectedKey = process.env.INTERNAL_SERVICE_KEY?.trim()
-  if (!expectedKey) return true
+const safeEqual = (a, b) => {
+  if (!a || !b) return false
+  const bufA = Buffer.from(String(a))
+  const bufB = Buffer.from(String(b))
+  return bufA.length === bufB.length && crypto.timingSafeEqual(bufA, bufB)
+}
 
-  const providedKey = String(req.headers['x-internal-key'] || '')
-  const a = Buffer.from(providedKey)
-  const b = Buffer.from(expectedKey)
-  return a.length === b.length && crypto.timingSafeEqual(a, b)
+const verifyInternalKey = (req) => {
+  const expectedInternal = process.env.INTERNAL_SERVICE_KEY?.trim()
+  const expectedAdmin = process.env.ADMIN_API_KEY?.trim()
+
+  if (!expectedInternal && !expectedAdmin) return true
+
+  const providedInternal = String(req.headers['x-internal-key'] || '').trim()
+  const providedAdmin = String(req.headers['x-admin-key'] || '').trim()
+
+  if (expectedAdmin && safeEqual(providedAdmin, expectedAdmin)) return true
+  if (expectedInternal && safeEqual(providedInternal, expectedInternal)) {
+    return true
+  }
+
+  return false
 }
 
 const escapeRegex = (value) =>

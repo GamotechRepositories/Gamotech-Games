@@ -17,8 +17,12 @@ const sessionApi = axios.create({
 sessionApi.interceptors.request.use((config) => {
   config.baseURL = getOperationsBaseUrl()
   const internalKey = process.env.INTERNAL_SERVICE_KEY?.trim()
+  const adminKey = process.env.ADMIN_API_KEY?.trim()
   if (internalKey) {
     config.headers['X-Internal-Key'] = internalKey
+  }
+  if (adminKey) {
+    config.headers['X-Admin-Key'] = adminKey
   }
   return config
 })
