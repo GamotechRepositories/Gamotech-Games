@@ -7,6 +7,8 @@ export const trackSession = (sessionToken) =>
 
 export const getSessionById = (sessionId) => api.get(`/sessions/${sessionId}`)
 
+export const getRounds = (params) => api.get('/sessions/rounds', { params })
+
 export const getSessionStatsOverview = (params) =>
   api.get('/sessions/stats', { params })
 

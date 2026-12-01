@@ -14,6 +14,7 @@ import Sessions from './pages/Sessions'
 import SessionDetails from './pages/SessionDetails'
 import SessionStats from './pages/SessionStats'
 import SessionRoundEvents from './pages/SessionRoundEvents'
+import Rounds from './pages/Rounds'
 import Players from './pages/Players'
 import Transactions from './pages/Transactions'
 import Wallet from './pages/Wallet'
@@ -43,6 +44,7 @@ function App() {
             <Route path="/sessions/stats" element={<SessionStats />} />
             <Route path="/sessions/round-events" element={<SessionRoundEvents />} />
             <Route path="/sessions/:sessionId" element={<SessionDetails />} />
+            <Route path="/rounds" element={<Rounds />} />
             <Route path="/players" element={<Players />} />
             <Route path="/transactions" element={<Transactions />} />
             <Route path="/wallet" element={<Wallet />} />

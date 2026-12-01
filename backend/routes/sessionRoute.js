@@ -2,6 +2,7 @@ import express from 'express'
 import {
   getEventsByGame,
   getEventsByOperator,
+  getRounds,
   getSessionById,
   getSessionStats,
   getStatsByGame,
@@ -13,6 +14,7 @@ import {
 const sessionRouter = express.Router()
 
 sessionRouter.get('/track', trackSession)
+sessionRouter.get('/rounds', getRounds)
 sessionRouter.get('/stats', getSessionStats)
 sessionRouter.get('/stats/by-operator', getStatsByOperator)
 sessionRouter.get('/stats/by-game', getStatsByGame)

@@ -747,3 +747,278 @@ export const getAdminPlayers = async (req, res) => {
     })
   }
 }
+
+export const getAdminRounds = async (req, res) => {
+  try {
+    if (!verifyInternalKey(req)) {
+      return res.status(401).json({
+        success: false,
+        message: 'Unauthorized internal request',
+      })
+    }
+
+    const page = Math.max(1, Number(req.query.page) || 1)
+    const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 20))
+    const q = String(req.query.q || '').trim().toLowerCase()
+    const resultFilter = req.query.result
+      ? String(req.query.result).trim().toUpperCase()
+      : ''
+    const gameTypeFilter = req.query.gameType
+      ? String(req.query.gameType).trim().toLowerCase()
+      : ''
+
+    const eventFilter = {
+      event_type: 'callback_received',
+      'event_data.opType': 2052,
+      ...buildDateRangeFilter(req.query.from, req.query.to, 'created_at'),
+    }
+
+    if (req.query.operatorId) {
+      eventFilter['event_data.partner_code'] = String(req.query.operatorId)
+        .trim()
+        .toUpperCase()
+    }
+
+    if (req.query.gameCode) {
+      const escaped = escapeRegex(String(req.query.gameCode).trim())
+      const regex = new RegExp(`^${escaped}$`, 'i')
+      const matchingSessions = await PlayerSession.find({
+        $or: [{ gid: regex }, { 'metadata.game_code': regex }],
+      })
+        .select('_id')
+        .lean()
+      const sessionIds = matchingSessions.map((s) => s._id)
+      eventFilter.$or = [
+        { 'event_data.gid': regex },
+        ...(sessionIds.length ? [{ session_id: { $in: sessionIds } }] : []),
+      ]
+    }
+
+    const rawEvents = await SessionEvent.find(eventFilter)
+      .sort({ created_at: -1 })
+      .lean()
+
+    const sessionIds = Array.from(
+      new Set(rawEvents.map((e) => String(e.session_id)))
+    )
+    const sessions = sessionIds.length
+      ? await PlayerSession.find({ _id: { $in: sessionIds } })
+          .select('user_id username partner_code gid currency metadata')
+          .lean()
+      : []
+
+    const sessionMap = new Map(sessions.map((s) => [String(s._id), s]))
+    const roundsMap = new Map()
+
+    for (const ev of rawEvents) {
+      const data = ev.event_data || {}
+      const sess = sessionMap.get(String(ev.session_id))
+      const rawRoundId =
+        data.roundid !== undefined &&
+        data.roundid !== null &&
+        String(data.roundid).trim() !== ''
+          ? String(data.roundid).trim()
+          : null
+
+      const roundKey = rawRoundId
+        ? `${ev.session_id}:${rawRoundId}`
+        : `${ev.session_id}:tran:${data.tranid || ev._id}`
+
+      if (!roundsMap.has(roundKey)) {
+        roundsMap.set(roundKey, {
+          roundKey,
+          roundId: rawRoundId || String(data.tranid || ev._id),
+          hasExplicitRoundId: Boolean(rawRoundId),
+          sessionId: String(ev.session_id),
+          operatorId: data.partner_code || sess?.partner_code || '—',
+          gameCode: sess?.metadata?.game_code || sess?.gid || data.gid || '—',
+          gameName: sess?.metadata?.game_name || null,
+          gid: data.gid || sess?.gid || null,
+          playerId: sess?.user_id || '—',
+          playerUsername: sess?.username || '—',
+          currency: sess?.currency || 'INR',
+          gameTypesSet: new Set(),
+          betAmount: 0,
+          payout: 0,
+          refundAmount: 0,
+          successCount: 0,
+          failedCount: 0,
+          latestBalance: null,
+          latestBalanceAt: 0,
+          startedAt: ev.created_at,
+          endedAt: ev.created_at,
+          transactions: [],
+        })
+      }
+
+      const round = roundsMap.get(roundKey)
+      const bet = Number(data.bet || 0)
+      const win = Number(data.win || 0)
+      const ttype = Number(data.ttype || 1)
+      const gameType = String(data.game_type || 'spin').toLowerCase()
+      const isOk = data.status === true
+      const isRefund = ttype === 2 || gameType === 'refund'
+
+      round.gameTypesSet.add(gameType)
+
+      if (new Date(ev.created_at) < new Date(round.startedAt)) {
+        round.startedAt = ev.created_at
+      }
+      if (new Date(ev.created_at) > new Date(round.endedAt)) {
+        round.endedAt = ev.created_at
+      }
+
+      if (isOk) {
+        round.successCount += 1
+        if (isRefund) {
+          round.refundAmount += bet
+        } else {
+          round.betAmount += bet
+          round.payout += win
+        }
+        if (typeof data.balance === 'number') {
+          const ts = new Date(ev.created_at).getTime()
+          if (ts >= round.latestBalanceAt) {
+            round.latestBalanceAt = ts
+            round.latestBalance = data.balance
+          }
+        }
+      } else {
+        round.failedCount += 1
+      }
+
+      round.transactions.push({
+        _id: String(ev._id),
+        tranid: data.tranid || String(ev._id),
+        gameType,
+        ttype,
+        bet,
+        win,
+        balance: typeof data.balance === 'number' ? data.balance : null,
+        status: isOk,
+        error: data.error || null,
+        createdAt: ev.created_at,
+        payload: data,
+      })
+    }
+
+    const rounds = Array.from(roundsMap.values())
+      .map((r) => {
+        const effectiveBet = Math.max(0, r.betAmount - r.refundAmount)
+        let result = 'UNKNOWN'
+        if (r.successCount === 0 && r.failedCount > 0) {
+          result = 'FAILED'
+        } else if (r.refundAmount > 0 && effectiveBet === 0 && r.payout === 0) {
+          result = 'REFUND'
+        } else if (r.payout > effectiveBet) {
+          result = 'WIN'
+        } else if (effectiveBet > 0 && r.payout < effectiveBet) {
+          result = 'LOSS'
+        } else if (effectiveBet > 0 && r.payout === effectiveBet) {
+          result = 'DRAW'
+        }
+
+        const transactions = [...r.transactions].sort(
+          (a, b) => new Date(a.createdAt) - new Date(b.createdAt)
+        )
+
+        return {
+          roundKey: r.roundKey,
+          roundId: r.roundId,
+          sessionId: r.sessionId,
+          operatorId: r.operatorId,
+          gameCode: r.gameCode,
+          gameName: r.gameName,
+          gid: r.gid,
+          playerId: r.playerId,
+          playerUsername: r.playerUsername,
+          currency: r.currency,
+          gameTypes: Array.from(r.gameTypesSet),
+          betAmount: Math.round(effectiveBet * 100) / 100,
+          grossBet: Math.round(r.betAmount * 100) / 100,
+          refundAmount: Math.round(r.refundAmount * 100) / 100,
+          payout: Math.round(r.payout * 100) / 100,
+          netAmount: Math.round((r.payout - effectiveBet) * 100) / 100,
+          latestBalance: r.latestBalance,
+          result,
+          hasError: r.failedCount > 0,
+          transactionCount: transactions.length,
+          startedAt: r.startedAt,
+          endedAt: r.endedAt,
+          createdAt: r.endedAt,
+          transactions,
+        }
+      })
+      .filter((r) => {
+        if (resultFilter && r.result !== resultFilter) return false
+        if (gameTypeFilter && !r.gameTypes.includes(gameTypeFilter)) return false
+        if (q) {
+          const haystacks = [
+            r.roundId,
+            r.sessionId,
+            r.playerUsername,
+            r.playerId,
+            r.gameCode,
+            r.gameName,
+            r.operatorId,
+            ...r.transactions.map((t) => t.tranid),
+          ]
+            .filter(Boolean)
+            .map((v) => String(v).toLowerCase())
+
+          if (!haystacks.some((v) => v.includes(q))) return false
+        }
+        return true
+      })
+      .sort((a, b) => new Date(b.endedAt) - new Date(a.endedAt))
+
+    let wins = 0
+    let losses = 0
+    let draws = 0
+    let refunds = 0
+    let failed = 0
+    let totalBet = 0
+    let totalPayout = 0
+
+    for (const r of rounds) {
+      totalBet += r.betAmount
+      totalPayout += r.payout
+      if (r.result === 'WIN') wins += 1
+      else if (r.result === 'LOSS') losses += 1
+      else if (r.result === 'DRAW') draws += 1
+      else if (r.result === 'REFUND') refunds += 1
+      else if (r.result === 'FAILED') failed += 1
+    }
+
+    const total = rounds.length
+    const totalPages = Math.max(1, Math.ceil(total / limit))
+    const paged = rounds.slice((page - 1) * limit, page * limit)
+
+    res.status(200).json({
+      success: true,
+      rounds: paged,
+      summary: {
+        totalRounds: total,
+        wins,
+        losses,
+        draws,
+        refunds,
+        failed,
+        totalBet: Math.round(totalBet * 100) / 100,
+        totalPayout: Math.round(totalPayout * 100) / 100,
+        net: Math.round((totalPayout - totalBet) * 100) / 100,
+      },
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages,
+      },
+    })
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      message: error.message || 'Failed to load rounds',
+    })
+  }
+}

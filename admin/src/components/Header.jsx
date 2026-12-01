@@ -11,6 +11,7 @@ const pageTitles = {
   '/sessions': 'Sessions',
   '/sessions/stats': 'Session Stats',
   '/sessions/round-events': 'Round Events',
+  '/rounds': 'Rounds',
   '/players': 'Players',
   '/transactions': 'Transactions',
   '/wallet': 'Wallet',

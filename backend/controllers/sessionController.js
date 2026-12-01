@@ -1,6 +1,7 @@
 import {
   getEventsByGame as fetchEventsByGame,
   getEventsByOperator as fetchEventsByOperator,
+  getRounds as fetchRounds,
   getSessionById as fetchSessionById,
   getSessionStats as fetchSessionStats,
   getStatsByGame as fetchStatsByGame,
@@ -161,6 +162,26 @@ export const getSessionById = async (req, res) => {
   try {
     const { sessionId } = req.params
     const { data } = await fetchSessionById(sessionId)
+    res.status(200).json(data)
+  } catch (error) {
+    forwardError(res, error)
+  }
+}
+
+export const getRounds = async (req, res) => {
+  try {
+    const params = pickQuery(req.query, [
+      'q',
+      'operatorId',
+      'gameCode',
+      'gameType',
+      'result',
+      'from',
+      'to',
+      'page',
+      'limit',
+    ])
+    const { data } = await fetchRounds(params)
     res.status(200).json(data)
   } catch (error) {
     forwardError(res, error)
