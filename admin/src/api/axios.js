@@ -28,6 +28,14 @@ export const getWallet = () => api.get('/wallet')
 
 export const getRevenue = (params) => api.get('/revenue', { params })
 
+export const getSettlementReport = (params) => api.get('/settlements', { params })
+
+export const getSettlementHistory = (params) =>
+  api.get('/settlements/history', { params })
+
+export const updateSettlementStatus = (data) =>
+  api.patch('/settlements/status', data)
+
 export const getAnalytics = () => api.get('/analytics')
 
 export const getApiLogs = () => api.get('/api-logs')

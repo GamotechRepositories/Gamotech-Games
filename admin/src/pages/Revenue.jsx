@@ -206,7 +206,7 @@ function Revenue() {
   return (
     <>
       <PageHeader
-        title="Revenue"
+        title="GGR Revenue"
         description="Combined revenue (GGR = Bets − Payouts) across all operators and games"
       />
 

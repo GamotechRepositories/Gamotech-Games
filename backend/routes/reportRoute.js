@@ -5,7 +5,10 @@ import {
   getDashboardStats,
   getPlayers,
   getRevenue,
+  getSettlementHistory,
+  getSettlementReport,
   getTransactions,
+  updateSettlementStatus,
   getWallet,
 } from '../controllers/reportController.js'
 
@@ -16,6 +19,9 @@ reportRouter.get('/players', getPlayers)
 reportRouter.get('/transactions', getTransactions)
 reportRouter.get('/wallet', getWallet)
 reportRouter.get('/revenue', getRevenue)
+reportRouter.get('/settlements', getSettlementReport)
+reportRouter.get('/settlements/history', getSettlementHistory)
+reportRouter.patch('/settlements/status', updateSettlementStatus)
 reportRouter.get('/analytics', getAnalytics)
 reportRouter.get('/api-logs', getApiLogs)
 
