@@ -175,7 +175,7 @@ function SessionStats() {
     []
   )
 
-  const netOverall = (summary?.totalPayout ?? 0) - (summary?.totalBet ?? 0)
+  const netOverall = (summary?.totalBet ?? 0) - (summary?.totalPayout ?? 0)
 
   return (
     <>
@@ -271,19 +271,19 @@ function SessionStats() {
             <SummaryCard label="Total Rounds" value={summary.totalRounds ?? 0} icon={RotateCcw} color="#6366f1" />
             <SummaryCard label="Wins" value={summary.wins ?? 0} tone="win" icon={TrendingUp} color="#059669" />
             <SummaryCard label="Losses" value={summary.losses ?? 0} tone="loss" icon={TrendingDown} color="#dc2626" />
-            <SummaryCard
-              label="Net (Payout − Bet)"
-              value={formatCurrency(netOverall)}
-              tone={netOverall > 0 ? 'win' : netOverall < 0 ? 'loss' : 'default'}
-              icon={DollarSign}
-              color={netOverall >= 0 ? '#059669' : '#dc2626'}
-            />
+            <SummaryCard label="Draws / Unknown" value={`${summary.draws ?? 0} / ${summary.unknown ?? 0}`} icon={MinusCircle} color="#d97706" />
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
             <SummaryCard label="Total Bet" value={formatCurrency(summary.totalBet)} icon={CreditCard} color="#4f46e5" />
             <SummaryCard label="Total Payout" value={formatCurrency(summary.totalPayout)} icon={ArrowUpRight} color="#059669" />
-            <SummaryCard label="Draws / Unknown" value={`${summary.draws ?? 0} / ${summary.unknown ?? 0}`} icon={MinusCircle} color="#d97706" />
+            <SummaryCard
+              label="Net (Bet − Payout)"
+              value={formatCurrency(netOverall)}
+              tone={netOverall > 0 ? 'win' : netOverall < 0 ? 'loss' : 'default'}
+              icon={DollarSign}
+              color={netOverall >= 0 ? '#059669' : '#dc2626'}
+            />
           </div>
 
           <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-sm">

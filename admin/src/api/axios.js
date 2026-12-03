@@ -26,7 +26,7 @@ export const getTransactions = () => api.get('/transactions')
 
 export const getWallet = () => api.get('/wallet')
 
-export const getRevenue = () => api.get('/revenue')
+export const getRevenue = (params) => api.get('/revenue', { params })
 
 export const getAnalytics = () => api.get('/analytics')
 

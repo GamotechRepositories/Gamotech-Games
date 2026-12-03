@@ -10,14 +10,18 @@ function TopGamesChart({ games }) {
     )
   }
 
-  const colors = ['#6366f1', '#3b82f6', '#8b5cf6', '#06b6d4']
-  const total = games.reduce((sum, g) => sum + g.percentage, 0) || 100
+  const colors = ['#6366f1', '#3b82f6', '#8b5cf6', '#06b6d4', '#10b981']
+  const safePercentages = games.map((g) => Math.max(0, Number(g.percentage || 0)))
+  const rawTotal = safePercentages.reduce((sum, p) => sum + p, 0)
+  const total = rawTotal > 0 ? rawTotal : games.length
 
   let cumulative = 0
   const segments = games.map((game, i) => {
     const start = cumulative
-    cumulative += (game.percentage / total) * 360
-    return { ...game, start, end: cumulative, color: colors[i % colors.length] }
+    const slice = rawTotal > 0 ? safePercentages[i] : 1
+    const angle = Math.min(359.99, (slice / total) * 360)
+    cumulative += angle
+    return { ...game, start, end: start + angle, color: colors[i % colors.length] }
   })
 
   const describeArc = (startAngle, endAngle) => {

@@ -47,6 +47,9 @@ export const getPlayersFromOperations = (params) =>
 export const getRounds = (params) =>
   sessionApi.get('/api/v1/admin/sessions/rounds', { params })
 
+export const getRevenueFromOperations = (params) =>
+  sessionApi.get('/api/v1/admin/sessions/revenue', { params })
+
 export const getStatsByOperator = (params) =>
   sessionApi.get('/api/v1/admin/sessions/stats/by-operator', { params })
 

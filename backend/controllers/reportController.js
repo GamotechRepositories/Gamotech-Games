@@ -2,6 +2,7 @@ import Game from '../model/games.js'
 import Operator from '../model/operator.js'
 import {
   getPlayersFromOperations,
+  getRevenueFromOperations,
   getSessionStats as fetchOperationsStats,
 } from '../services/sessionApi.js'
 
@@ -17,19 +18,26 @@ export const getDashboardStats = async (req, res) => {
     const startOfToday = new Date()
     startOfToday.setHours(0, 0, 0, 0)
 
-    const [totalOperators, totalGames, games, overallStatsRes, todayStatsRes] =
-      await Promise.all([
-        Operator.countDocuments(),
-        Game.countDocuments(),
-        Game.find()
-          .select('name code category status')
-          .sort({ sortOrder: 1, createdAt: -1 })
-          .limit(5),
-        fetchOperationsStats().catch(() => null),
-        fetchOperationsStats({ from: startOfToday.toISOString() }).catch(
-          () => null
-        ),
-      ])
+    const [
+      totalOperators,
+      totalGames,
+      games,
+      overallStatsRes,
+      todayStatsRes,
+      revenueRes,
+    ] = await Promise.all([
+      Operator.countDocuments(),
+      Game.countDocuments(),
+      Game.find()
+        .select('name code category status')
+        .sort({ sortOrder: 1, createdAt: -1 })
+        .limit(5),
+      fetchOperationsStats().catch(() => null),
+      fetchOperationsStats({ from: startOfToday.toISOString() }).catch(
+        () => null
+      ),
+      getRevenueFromOperations().catch(() => null),
+    ])
 
     const overallSummary = overallStatsRes?.data?.summary || {}
     const todaySummary = todayStatsRes?.data?.summary || {}
@@ -37,12 +45,15 @@ export const getDashboardStats = async (req, res) => {
     const totalPayout = Number(overallSummary.totalPayout || 0)
 
     const share = games.length ? Math.round(100 / games.length) : 0
-    const topGames = games.map((game) => ({
+    const fallbackTopGames = games.map((game) => ({
       name: game.name,
       code: game.code,
       percentage: share,
       revenue: 0,
     }))
+
+    const opsRevenueChart = revenueRes?.data?.revenueChart || []
+    const opsTopGames = revenueRes?.data?.topGames || []
 
     res.status(200).json({
       success: true,
@@ -59,15 +70,15 @@ export const getDashboardStats = async (req, res) => {
           totalOperators: 0,
           totalGames: 0,
           totalPlayers: 0,
-          totalRevenue: 0,
+          totalRevenue: Number(revenueRes?.data?.stats?.monthlyGrowth || 0),
           betsToday: 0,
           winsToday: 0,
           activeSessions: 0,
           apiCalls: 0,
         },
       },
-      revenueChart: [],
-      topGames,
+      revenueChart: opsRevenueChart,
+      topGames: opsTopGames.length ? opsTopGames : fallbackTopGames,
       recentTransactions: [],
       liveActivity: [],
       games,
@@ -163,33 +174,122 @@ export const getWallet = async (req, res) => {
 
 export const getRevenue = async (req, res) => {
   try {
-    const games = await Game.find().select('name code').sort({ sortOrder: 1, createdAt: -1 }).limit(5)
-    const share = games.length ? Math.round(100 / games.length) : 0
+    const params = {}
+    if (req.query.operatorId) params.operatorId = req.query.operatorId
+    if (req.query.from) params.from = req.query.from
+    if (req.query.to) params.to = req.query.to
 
-    res.status(200).json({
-      success: true,
-      stats: {
+    const [revenueRes, operators, games] = await Promise.all([
+      getRevenueFromOperations(params),
+      Operator.find()
+        .select('partner_code operator_name status')
+        .sort({ createdAt: -1 })
+        .lean(),
+      Game.find().select('name code').sort({ sortOrder: 1, createdAt: -1 }).lean(),
+    ])
+
+    const opsData = revenueRes?.data || {}
+    const operatorInfoMap = new Map(
+      operators.map((op) => [op.partner_code, op])
+    )
+    const gameNameMap = new Map(
+      games.map((g) => [String(g.code || '').toUpperCase(), g.name])
+    )
+
+    const opsByOperator = Array.isArray(opsData.byOperator)
+      ? opsData.byOperator
+      : []
+    const opsOperatorMap = new Map(
+      opsByOperator.map((item) => [item.operatorId, item])
+    )
+
+    const targetOperators = params.operatorId
+      ? operators.filter(
+          (op) => op.partner_code === String(params.operatorId).trim().toUpperCase()
+        )
+      : operators
+
+    const mergedByOperator = targetOperators.map((op) => {
+      const stats = opsOperatorMap.get(op.partner_code)
+      return {
+        operatorId: op.partner_code,
+        operatorName: op.operator_name || op.partner_code,
+        status: op.status,
+        totalBet: stats?.totalBet ?? 0,
+        totalPayout: stats?.totalPayout ?? 0,
+        revenue: stats?.revenue ?? 0,
+        rtp: stats?.rtp ?? 0,
+        rounds: stats?.rounds ?? 0,
+        players: stats?.players ?? 0,
+        share: stats?.share ?? 0,
+      }
+    })
+
+    // Include any operators present in session events even if deleted from Operator collection
+    for (const item of opsByOperator) {
+      if (!operatorInfoMap.has(item.operatorId)) {
+        mergedByOperator.push({
+          ...item,
+          operatorName: item.operatorId,
+          status: 'inactive',
+        })
+      }
+    }
+
+    mergedByOperator.sort(
+      (a, b) => b.revenue - a.revenue || b.totalBet - a.totalBet
+    )
+
+    const topGames = Array.isArray(opsData.topGames) && opsData.topGames.length
+      ? opsData.topGames.map((g) => ({
+          ...g,
+          name: gameNameMap.get(String(g.code || '').toUpperCase()) || g.name,
+        }))
+      : games.slice(0, 5).map((game) => ({
+          name: game.name,
+          code: game.code,
+          percentage: games.length ? Math.round(100 / Math.min(5, games.length)) : 0,
+          revenue: 0,
+          bets: 0,
+          payouts: 0,
+          rounds: 0,
+        }))
+
+    const stats = opsData.stats || {
+      totalRevenue: 0,
+      monthlyGrowth: 0,
+      operatorRevenue: 0,
+      gameRevenue: 0,
+      totalBet: 0,
+      totalPayout: 0,
+      totalRounds: 0,
+      activeOperators: 0,
+      rtp: 0,
+      trends: {
         totalRevenue: 0,
         monthlyGrowth: 0,
         operatorRevenue: 0,
         gameRevenue: 0,
-        trends: {
-          totalRevenue: 0,
-          monthlyGrowth: 0,
-          operatorRevenue: 0,
-          gameRevenue: 0,
-        },
       },
-      revenueChart: [],
-      topGames: games.map((game) => ({
-        name: game.name,
-        code: game.code,
-        percentage: share,
-        revenue: 0,
-      })),
+    }
+
+    res.status(200).json({
+      success: true,
+      stats,
+      revenueChart: opsData.revenueChart || [],
+      byOperator: mergedByOperator,
+      topGames,
     })
   } catch (error) {
-    handleError(res, error)
+    const status = error.response?.status || 503
+    const message =
+      error.response?.data?.message ||
+      error.message ||
+      'Failed to load revenue from operations service'
+    res.status(status).json({
+      success: false,
+      message,
+    })
   }
 }
 

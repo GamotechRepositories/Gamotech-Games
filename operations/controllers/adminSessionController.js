@@ -1022,3 +1022,252 @@ export const getAdminRounds = async (req, res) => {
     })
   }
 }
+
+export const getAdminRevenue = async (req, res) => {
+  try {
+    if (!verifyInternalKey(req)) {
+      return res.status(401).json({
+        success: false,
+        message: 'Unauthorized internal request',
+      })
+    }
+
+    const eventFilter = {
+      event_type: 'callback_received',
+      'event_data.opType': 2052,
+      'event_data.status': true,
+      ...buildDateRangeFilter(req.query.from, req.query.to, 'created_at'),
+    }
+
+    if (req.query.operatorId) {
+      eventFilter['event_data.partner_code'] = String(req.query.operatorId)
+        .trim()
+        .toUpperCase()
+    }
+
+    const events = await SessionEvent.find(eventFilter)
+      .sort({ created_at: 1 })
+      .lean()
+
+    const sessionIds = Array.from(
+      new Set(events.map((e) => String(e.session_id)))
+    )
+    const sessions = sessionIds.length
+      ? await PlayerSession.find({ _id: { $in: sessionIds } })
+          .select('user_id username partner_code gid currency metadata')
+          .lean()
+      : []
+
+    const sessionMap = new Map(sessions.map((s) => [String(s._id), s]))
+
+    let totalBet = 0
+    let totalPayout = 0
+    let totalRounds = 0
+
+    const operatorMap = new Map()
+    const gameMap = new Map()
+    const dailyMap = new Map()
+
+    const now = Date.now()
+    const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000
+    const currentPeriodStart = now - thirtyDaysMs
+    const prevPeriodStart = now - thirtyDaysMs * 2
+    let current30dRev = 0
+    let prev30dRev = 0
+
+    for (const ev of events) {
+      const data = ev.event_data || {}
+      const sess = sessionMap.get(String(ev.session_id))
+      const bet = Number(data.bet || 0)
+      const win = Number(data.win || 0)
+      const ttype = Number(data.ttype || 1)
+      const gameType = String(data.game_type || 'spin').toLowerCase()
+      const isRefund = ttype === 2 || gameType === 'refund'
+
+      const effectiveBet = isRefund ? -bet : bet
+      const effectiveWin = isRefund ? 0 : win
+      const roundDelta = isRefund ? 0 : 1
+      const revDelta = effectiveBet - effectiveWin
+
+      totalBet += effectiveBet
+      totalPayout += effectiveWin
+      totalRounds += roundDelta
+
+      const ts = new Date(ev.created_at).getTime()
+      if (ts >= currentPeriodStart) {
+        current30dRev += revDelta
+      } else if (ts >= prevPeriodStart) {
+        prev30dRev += revDelta
+      }
+
+      // 1. Operator aggregation
+      const operatorId =
+        data.partner_code || sess?.partner_code || 'UNKNOWN'
+      if (!operatorMap.has(operatorId)) {
+        operatorMap.set(operatorId, {
+          operatorId,
+          totalBet: 0,
+          totalPayout: 0,
+          revenue: 0,
+          rounds: 0,
+          players: new Set(),
+        })
+      }
+      const opEntry = operatorMap.get(operatorId)
+      opEntry.totalBet += effectiveBet
+      opEntry.totalPayout += effectiveWin
+      opEntry.revenue += revDelta
+      opEntry.rounds += roundDelta
+      if (sess?.user_id || sess?.username) {
+        opEntry.players.add(String(sess.user_id || sess.username))
+      }
+
+      // 2. Game aggregation
+      const gameCode = String(
+        sess?.metadata?.game_code || sess?.gid || data.gid || 'UNKNOWN'
+      ).toUpperCase()
+      const gameName = sess?.metadata?.game_name || gameCode
+      if (!gameMap.has(gameCode)) {
+        gameMap.set(gameCode, {
+          code: gameCode,
+          name: gameName,
+          bets: 0,
+          payouts: 0,
+          revenue: 0,
+          rounds: 0,
+        })
+      }
+      const gameEntry = gameMap.get(gameCode)
+      if (sess?.metadata?.game_name) {
+        gameEntry.name = sess.metadata.game_name
+      }
+      gameEntry.bets += effectiveBet
+      gameEntry.payouts += effectiveWin
+      gameEntry.revenue += revDelta
+      gameEntry.rounds += roundDelta
+
+      // 3. Daily chart aggregation
+      const dayKey = new Date(ev.created_at).toISOString().slice(0, 10)
+      if (!dailyMap.has(dayKey)) {
+        dailyMap.set(dayKey, {
+          isoDate: dayKey,
+          date: new Date(dayKey).toLocaleDateString('en-IN', {
+            day: '2-digit',
+            month: 'short',
+          }),
+          bets: 0,
+          payouts: 0,
+          value: 0,
+          rounds: 0,
+        })
+      }
+      const dayEntry = dailyMap.get(dayKey)
+      dayEntry.bets += effectiveBet
+      dayEntry.payouts += effectiveWin
+      dayEntry.value += revDelta
+      dayEntry.rounds += roundDelta
+    }
+
+    const totalRevenue = Math.round((totalBet - totalPayout) * 100) / 100
+    const roundedBet = Math.round(totalBet * 100) / 100
+    const roundedPayout = Math.round(totalPayout * 100) / 100
+
+    const monthlyGrowth =
+      prev30dRev !== 0
+        ? Math.round(((current30dRev - prev30dRev) / Math.abs(prev30dRev)) * 1000) / 10
+        : current30dRev > 0
+          ? 100
+          : 0
+
+    const byOperatorRaw = Array.from(operatorMap.values())
+    const totalAbsOpRev =
+      byOperatorRaw.reduce((sum, o) => sum + Math.max(0, o.revenue), 0) || 1
+
+    const byOperator = byOperatorRaw
+      .map((o) => ({
+        operatorId: o.operatorId,
+        totalBet: Math.round(o.totalBet * 100) / 100,
+        totalPayout: Math.round(o.totalPayout * 100) / 100,
+        revenue: Math.round(o.revenue * 100) / 100,
+        rtp:
+          o.totalBet > 0
+            ? Math.round((o.totalPayout / o.totalBet) * 10000) / 100
+            : 0,
+        rounds: o.rounds,
+        players: o.players.size,
+        share:
+          o.revenue > 0
+            ? Math.round((o.revenue / totalAbsOpRev) * 1000) / 10
+            : 0,
+      }))
+      .sort((a, b) => b.revenue - a.revenue || b.totalBet - a.totalBet)
+
+    const allGames = Array.from(gameMap.values()).sort(
+      (a, b) => b.revenue - a.revenue || b.bets - a.bets
+    )
+    const positiveGameRevSum = allGames
+      .slice(0, 5)
+      .reduce((sum, g) => sum + Math.max(0, g.revenue), 0)
+    const shareDenominator =
+      positiveGameRevSum > 0
+        ? positiveGameRevSum
+        : allGames.slice(0, 5).reduce((sum, g) => sum + Math.max(0, g.bets), 0) ||
+          1
+
+    const topGames = allGames.slice(0, 5).map((g) => {
+      const basis = positiveGameRevSum > 0 ? Math.max(0, g.revenue) : Math.max(0, g.bets)
+      return {
+        name: g.name,
+        code: g.code,
+        bets: Math.round(g.bets * 100) / 100,
+        payouts: Math.round(g.payouts * 100) / 100,
+        revenue: Math.round(g.revenue * 100) / 100,
+        rounds: g.rounds,
+        percentage: Math.round((basis / shareDenominator) * 100),
+      }
+    })
+
+    const revenueChart = Array.from(dailyMap.values())
+      .sort((a, b) => a.isoDate.localeCompare(b.isoDate))
+      .map((d) => ({
+        date: d.date,
+        isoDate: d.isoDate,
+        value: Math.round(d.value * 100) / 100,
+        bets: Math.round(d.bets * 100) / 100,
+        payouts: Math.round(d.payouts * 100) / 100,
+        rounds: d.rounds,
+      }))
+
+    res.status(200).json({
+      success: true,
+      stats: {
+        totalRevenue,
+        operatorRevenue: totalRevenue,
+        gameRevenue: totalRevenue,
+        totalBet: roundedBet,
+        totalPayout: roundedPayout,
+        totalRounds,
+        activeOperators: byOperator.length,
+        rtp:
+          roundedBet > 0
+            ? Math.round((roundedPayout / roundedBet) * 10000) / 100
+            : 0,
+        monthlyGrowth,
+        trends: {
+          totalRevenue: monthlyGrowth,
+          monthlyGrowth,
+          operatorRevenue: monthlyGrowth,
+          gameRevenue: monthlyGrowth,
+        },
+      },
+      revenueChart,
+      byOperator,
+      topGames,
+    })
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      message: error.message || 'Failed to compute revenue stats',
+    })
+  }
+}
