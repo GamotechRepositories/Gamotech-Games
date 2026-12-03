@@ -16,6 +16,8 @@ const pageTitles = {
   '/transactions': 'Transactions',
   '/wallet': 'Wallet',
   '/revenue': 'Revenue',
+  '/operator-reports': 'Operator Reports',
+  '/game-breakdown': 'Game Breakdown',
   '/analytics': 'Analytics',
   '/api-logs': 'API Logs',
   '/api-docs': 'Operator API Docs',

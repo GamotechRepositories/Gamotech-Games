@@ -1,6 +1,3 @@
-import { useId } from 'react'
-import { TrendingDown, TrendingUp } from 'lucide-react'
-
 function getSparklinePoints(data, trend = 0, title = '') {
   if (Array.isArray(data) && data.length >= 2) return data
 
@@ -19,14 +16,14 @@ function getSparklinePoints(data, trend = 0, title = '') {
   })
 }
 
-function MiniChart({ data, color = '#6366f1', isPositive = true, id }) {
+function MiniChart({ data, color = '#6366f1', isPositive = true }) {
   if (!data || data.length < 2) return null
   const max = Math.max(...data)
   const min = Math.min(...data)
   const range = max - min || 1
 
-  const width = 60
-  const height = 22
+  const width = 40
+  const height = 16
   const paddingY = 2
 
   const pts = data.map((v, i) => {
@@ -36,23 +33,14 @@ function MiniChart({ data, color = '#6366f1', isPositive = true, id }) {
   })
 
   const polylinePoints = pts.map((p) => `${p.x},${p.y}`).join(' ')
-  const areaPoints = `${pts[0].x},${height} ${polylinePoints} ${pts[pts.length - 1].x},${height}`
   const strokeColor = color || (isPositive ? '#10b981' : '#ef4444')
-  const gradId = `spark-${id ? id.replace(/:/g, '') : Math.random().toString(36).slice(2, 7)}`
 
   return (
     <svg
       viewBox={`0 0 ${width} ${height}`}
-      className="w-12 sm:w-16 h-5 sm:h-6 shrink-0 overflow-visible"
+      className="w-9 sm:w-10 h-4 shrink-0 overflow-visible"
       preserveAspectRatio="none"
     >
-      <defs>
-        <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor={strokeColor} stopOpacity="0.28" />
-          <stop offset="100%" stopColor={strokeColor} stopOpacity="0.0" />
-        </linearGradient>
-      </defs>
-      <polygon fill={`url(#${gradId})`} points={areaPoints} />
       <polyline
         fill="none"
         stroke={strokeColor}
@@ -78,9 +66,7 @@ function StatCard({
   className = '',
   onClick,
 }) {
-  const chartId = useId()
   const displayTitle = title || label || ''
-  const hasTrend = trend !== undefined && trend !== null && trend !== ''
   const numericTrend = typeof trend === 'number' ? trend : parseFloat(trend)
   const isPositive = !isNaN(numericTrend) ? numericTrend >= 0 : true
   const sparklineData = showGraph ? getSparklinePoints(chartData, trend, displayTitle) : null
@@ -95,9 +81,8 @@ function StatCard({
   return (
     <div
       onClick={onClick}
-      className={`bg-white border border-slate-200/90 rounded-xl p-3 sm:p-3.5 shadow-xs hover:border-slate-300 hover:shadow-sm transition-all flex flex-col justify-between ${
-        onClick ? 'cursor-pointer hover:bg-slate-50/50' : ''
-      } ${className}`}
+      className={`bg-white border border-slate-200/90 rounded-xl p-3 sm:p-3.5 shadow-xs hover:border-slate-300 hover:shadow-sm transition-all flex flex-col justify-between ${onClick ? 'cursor-pointer hover:bg-slate-50/50' : ''
+        } ${className}`}
     >
       {/* Row 1: Icon with title, no percentage */}
       <div className="flex items-center gap-2 min-w-0">
@@ -114,41 +99,21 @@ function StatCard({
         </p>
       </div>
 
-      {/* Row 2: Count, graph, and percentage */}
-      <div className="flex items-center justify-between gap-2 mt-2 pt-0.5">
-        <span className={`text-xl font-bold tracking-tight leading-none truncate ${valueToneClass}`}>
+      {/* Row 2: Count and small graph line */}
+      <div className="flex flex-wrap items-center justify-between gap-2 mt-2 pt-0.5">
+        <span className={`text-xl font-bold tracking-tight leading-tight whitespace-nowrap ${valueToneClass}`}>
           {value ?? '—'}
         </span>
 
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          {showGraph && sparklineData && (
+        {showGraph && sparklineData && (
+          <div className="flex items-center shrink-0 ml-auto">
             <MiniChart
               data={sparklineData}
               color={color}
               isPositive={isPositive}
-              id={chartId}
             />
-          )}
-
-          {hasTrend && (
-            <div
-              className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-semibold ${
-                isPositive ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'
-              }`}
-            >
-              {isPositive ? (
-                <TrendingUp className="w-2.5 h-2.5" />
-              ) : (
-                <TrendingDown className="w-2.5 h-2.5" />
-              )}
-              <span>
-                {!isNaN(numericTrend)
-                  ? `${numericTrend >= 0 ? '+' : ''}${Math.abs(numericTrend)}%`
-                  : trend}
-              </span>
-            </div>
-          )}
-        </div>
+          </div>
+        )}
       </div>
     </div>
   )

@@ -19,6 +19,8 @@ import Players from './pages/Players'
 import Transactions from './pages/Transactions'
 import Wallet from './pages/Wallet'
 import Revenue from './pages/Revenue'
+import OperatorReports from './pages/OperatorReports'
+import GameBreakdown from './pages/GameBreakdown'
 import Analytics from './pages/Analytics'
 import ApiLogs from './pages/ApiLogs'
 import ApiDocumentation from './pages/ApiDocumentation'
@@ -49,6 +51,8 @@ function App() {
             <Route path="/transactions" element={<Transactions />} />
             <Route path="/wallet" element={<Wallet />} />
             <Route path="/revenue" element={<Revenue />} />
+            <Route path="/operator-reports" element={<OperatorReports />} />
+            <Route path="/game-breakdown" element={<GameBreakdown />} />
             <Route path="/analytics" element={<Analytics />} />
             <Route path="/api-logs" element={<ApiLogs />} />
             <Route path="/api-docs" element={<ApiDocumentation />} />

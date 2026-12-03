@@ -53,6 +53,8 @@ const navItems = [
       { label: 'Transactions', icon: CreditCard, to: '/transactions' },
       { label: 'Wallet', icon: Wallet, to: '/wallet' },
       { label: 'Revenue', icon: BarChart3, to: '/revenue' },
+      { label: 'Operator Reports', icon: FileText, to: '/operator-reports' },
+      { label: 'Game Breakdown', icon: Gamepad2, to: '/game-breakdown' },
     ],
   },
   {

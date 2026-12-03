@@ -67,6 +67,35 @@ const generatePartnerCode = async (operatorName, excludeId = null) => {
   return `${base}-${String(maxNum + 1).padStart(3, '0')}`
 }
 
+const parseGgr = (value, { defaultValue } = {}) => {
+  if (value === undefined || value === null || value === '') {
+    return defaultValue
+  }
+  const num = Number(value)
+  if (!Number.isFinite(num) || num < 0 || num > 100) {
+    throw new Error('GGR must be a number between 0 and 100')
+  }
+  return Math.round(num * 100) / 100
+}
+
+const VALID_SETTLEMENT_CYCLES = ['daily', 'weekly', 'bi_weekly', 'monthly']
+
+const parseSettlementCycle = (value, { defaultValue } = {}) => {
+  if (value === undefined || value === null || value === '') {
+    return defaultValue
+  }
+  const normalized = String(value)
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, '_')
+  if (!VALID_SETTLEMENT_CYCLES.includes(normalized)) {
+    throw new Error(
+      'Settlement cycle must be one of: daily, weekly, bi_weekly, monthly'
+    )
+  }
+  return normalized
+}
+
 export const createOperator = async (req, res) => {
   try {
     const {
@@ -78,6 +107,8 @@ export const createOperator = async (req, res) => {
       allowed_currencies,
       allowed_callback_domains,
       status,
+      ggr,
+      settlement_cycle,
       ip_whitelist,
     } = req.body
 
@@ -117,6 +148,10 @@ export const createOperator = async (req, res) => {
       }),
       allowed_callback_domains: normalizeStringList(allowed_callback_domains),
       status: status ? String(status).trim().toLowerCase() : 'active',
+      ggr: parseGgr(ggr, { defaultValue: 0 }),
+      settlement_cycle: parseSettlementCycle(settlement_cycle, {
+        defaultValue: 'monthly',
+      }),
       ip_whitelist: normalizeStringList(ip_whitelist),
     })
 
@@ -223,6 +258,8 @@ export const updateOperator = async (req, res) => {
       allowed_currencies,
       allowed_callback_domains,
       status,
+      ggr,
+      settlement_cycle,
       ip_whitelist,
       api_key,
       api_key_hash,
@@ -267,6 +304,16 @@ export const updateOperator = async (req, res) => {
 
     if (status !== undefined) {
       updates.status = String(status).trim().toLowerCase()
+    }
+
+    if (ggr !== undefined) {
+      updates.ggr = parseGgr(ggr, { defaultValue: 0 })
+    }
+
+    if (settlement_cycle !== undefined) {
+      updates.settlement_cycle = parseSettlementCycle(settlement_cycle, {
+        defaultValue: 'monthly',
+      })
     }
 
     let generatedApiKey = null

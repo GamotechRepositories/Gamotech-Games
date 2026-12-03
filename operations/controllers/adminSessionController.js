@@ -1135,6 +1135,7 @@ export const getAdminRevenue = async (req, res) => {
           payouts: 0,
           revenue: 0,
           rounds: 0,
+          players: new Set(),
         })
       }
       const gameEntry = gameMap.get(gameCode)
@@ -1145,6 +1146,9 @@ export const getAdminRevenue = async (req, res) => {
       gameEntry.payouts += effectiveWin
       gameEntry.revenue += revDelta
       gameEntry.rounds += roundDelta
+      if (sess?.user_id || sess?.username) {
+        gameEntry.players.add(String(sess.user_id || sess.username))
+      }
 
       // 3. Daily chart aggregation
       const dayKey = new Date(ev.created_at).toISOString().slice(0, 10)
@@ -1214,6 +1218,29 @@ export const getAdminRevenue = async (req, res) => {
         : allGames.slice(0, 5).reduce((sum, g) => sum + Math.max(0, g.bets), 0) ||
           1
 
+    const totalAbsGameRev =
+      allGames.reduce((sum, g) => sum + Math.max(0, g.revenue), 0) || 1
+
+    const byGame = allGames.map((g) => {
+      const bets = Math.round(g.bets * 100) / 100
+      const payouts = Math.round(g.payouts * 100) / 100
+      const revenue = Math.round(g.revenue * 100) / 100
+      return {
+        name: g.name,
+        code: g.code,
+        bets,
+        payouts,
+        revenue,
+        rounds: g.rounds,
+        players: g.players.size,
+        rtp: bets > 0 ? Math.round((payouts / bets) * 10000) / 100 : 0,
+        share:
+          revenue > 0
+            ? Math.round((revenue / totalAbsGameRev) * 1000) / 10
+            : 0,
+      }
+    })
+
     const topGames = allGames.slice(0, 5).map((g) => {
       const basis = positiveGameRevSum > 0 ? Math.max(0, g.revenue) : Math.max(0, g.bets)
       return {
@@ -1262,6 +1289,7 @@ export const getAdminRevenue = async (req, res) => {
       },
       revenueChart,
       byOperator,
+      byGame,
       topGames,
     })
   } catch (error) {

@@ -1,12 +1,18 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { BarChart3, Eye, ListTree, Search } from 'lucide-react'
+import { BarChart3, Calendar, Eye, ListTree, Search, X } from 'lucide-react'
 import { getGames, getOperators } from '../api/axios'
 import { getSessions, parseSessionList, trackSession, parseSession } from '../api/sessions'
 import DataTable from '../components/DataTable'
 import LoadingSpinner from '../components/LoadingSpinner'
 import PageHeader from '../components/PageHeader'
 import StatusBadge from '../components/StatusBadge'
+import {
+  DATE_PRESETS,
+  formatRangeLabel,
+  getPresetDateRange,
+  toDatetimeLocalValue,
+} from '../utils/datePresets'
 
 const STATUS_OPTIONS = ['', 'created', 'active', 'closed', 'expired', 'failed']
 
@@ -22,11 +28,24 @@ function Sessions() {
   const [operators, setOperators] = useState([])
   const [games, setGames] = useState([])
 
+  const initialFrom = searchParams.get('from') || ''
+  const initialTo = searchParams.get('to') || ''
+  const rawPreset = searchParams.get('preset')
+  const validPresetIds = DATE_PRESETS.map((p) => p.id)
+  const initialPreset = validPresetIds.includes(rawPreset)
+    ? rawPreset
+    : initialFrom || initialTo
+      ? 'custom'
+      : 'all'
+
   const [page, setPage] = useState(Number(searchParams.get('page')) || 1)
   const [limit, setLimit] = useState(Number(searchParams.get('limit')) || 20)
   const [operatorId, setOperatorId] = useState(searchParams.get('operatorId') || '')
   const [gameCode, setGameCode] = useState(searchParams.get('gameCode') || '')
   const [status, setStatus] = useState(searchParams.get('status') || '')
+  const [preset, setPreset] = useState(initialPreset)
+  const [from, setFrom] = useState(initialFrom)
+  const [to, setTo] = useState(initialTo)
 
   const [trackToken, setTrackToken] = useState('')
   const [tracking, setTracking] = useState(false)
@@ -49,6 +68,17 @@ function Sessions() {
     return session.gameName ? `${session.gameName} (${code})` : code || id || '—'
   }
 
+  const activeRange = useMemo(() => {
+    if (preset === 'custom') {
+      return {
+        fromDate: from ? new Date(from) : null,
+        toDate: to ? new Date(to) : null,
+      }
+    }
+    const { from: start, to: end } = getPresetDateRange(preset)
+    return { fromDate: start, toDate: end }
+  }, [preset, from, to])
+
   const fetchSessions = useCallback(async () => {
     setLoading(true)
     setError('')
@@ -57,6 +87,12 @@ function Sessions() {
       if (operatorId) params.operatorId = operatorId
       if (status) params.status = status
       if (gameCode) params.gameCode = gameCode
+      if (activeRange.fromDate && !Number.isNaN(activeRange.fromDate.getTime())) {
+        params.from = activeRange.fromDate.toISOString()
+      }
+      if (activeRange.toDate && !Number.isNaN(activeRange.toDate.getTime())) {
+        params.to = activeRange.toDate.toISOString()
+      }
 
       const { data } = await getSessions(params)
       const parsed = parseSessionList(data)
@@ -73,7 +109,7 @@ function Sessions() {
     } finally {
       setLoading(false)
     }
-  }, [page, limit, operatorId, status, gameCode])
+  }, [page, limit, operatorId, status, gameCode, activeRange])
 
   useEffect(() => {
     const params = new URLSearchParams()
@@ -82,9 +118,41 @@ function Sessions() {
     if (operatorId) params.set('operatorId', operatorId)
     if (gameCode) params.set('gameCode', gameCode)
     if (status) params.set('status', status)
+    if (preset !== 'all') params.set('preset', preset)
+    if (preset === 'custom') {
+      if (from) params.set('from', from)
+      if (to) params.set('to', to)
+    }
     setSearchParams(params, { replace: true })
     fetchSessions()
-  }, [page, limit, operatorId, gameCode, status, fetchSessions, setSearchParams])
+  }, [page, limit, operatorId, gameCode, status, preset, from, to, fetchSessions, setSearchParams])
+
+  const handleSelectPreset = (nextPreset) => {
+    if (nextPreset === 'custom') {
+      if (preset !== 'custom') {
+        const current = getPresetDateRange(preset === 'all' ? 'today' : preset)
+        setFrom(current.from ? toDatetimeLocalValue(current.from) : '')
+        setTo(current.to ? toDatetimeLocalValue(current.to) : '')
+      }
+      setPreset('custom')
+      setPage(1)
+      return
+    }
+    setPreset(nextPreset)
+    setFrom('')
+    setTo('')
+    setPage(1)
+  }
+
+  const handleResetFilters = () => {
+    setOperatorId('')
+    setGameCode('')
+    setStatus('')
+    setPreset('all')
+    setFrom('')
+    setTo('')
+    setPage(1)
+  }
 
   useEffect(() => {
     const fetchFilters = async () => {
@@ -260,70 +328,147 @@ function Sessions() {
         )}
       </div>
 
-      <div className="flex flex-wrap gap-3 mb-4">
-        <select
-          value={operatorId}
-          onChange={(e) => {
-            setOperatorId(e.target.value)
-            setPage(1)
-          }}
-          className="bg-white border border-slate-200 rounded-xl py-2 px-3 text-sm text-slate-700"
-        >
-          <option value="">All operators</option>
-          {operators.map((op) => {
-            const code = op.partner_code || op.operatorId
-            const label = op.operator_name || op.name
-            return (
-              <option key={op._id} value={code}>
-                {code} — {label}
+      <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm mb-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Date range presets">
+            {DATE_PRESETS.map((item) => {
+              const active = preset === item.id
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => handleSelectPreset(item.id)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors ${
+                    active
+                      ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                      : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100 hover:text-slate-900'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              )
+            })}
+          </div>
+
+          <div className="inline-flex items-center gap-1.5 text-xs text-slate-500">
+            <Calendar aria-hidden="true" className="w-3.5 h-3.5 text-slate-400" />
+            <span>{formatRangeLabel(activeRange.fromDate, activeRange.toDate)}</span>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-slate-100">
+          <select
+            value={operatorId}
+            onChange={(e) => {
+              setOperatorId(e.target.value)
+              setPage(1)
+            }}
+            className="bg-white border border-slate-200 rounded-xl py-2 px-3 text-sm text-slate-700"
+          >
+            <option value="">All operators</option>
+            {operators.map((op) => {
+              const code = op.partner_code || op.operatorId
+              const label = op.operator_name || op.name
+              return (
+                <option key={op._id} value={code}>
+                  {code} — {label}
+                </option>
+              )
+            })}
+          </select>
+
+          <select
+            value={gameCode}
+            onChange={(e) => {
+              setGameCode(e.target.value)
+              setPage(1)
+            }}
+            className="bg-white border border-slate-200 rounded-xl py-2 px-3 text-sm text-slate-700 min-w-[180px]"
+          >
+            <option value="">All games</option>
+            {games.map((game) => (
+              <option key={game._id} value={game.code}>
+                {game.name} ({game.code})
               </option>
-            )
-          })}
-        </select>
+            ))}
+          </select>
 
-        <select
-          value={gameCode}
-          onChange={(e) => {
-            setGameCode(e.target.value)
-            setPage(1)
-          }}
-          className="bg-white border border-slate-200 rounded-xl py-2 px-3 text-sm text-slate-700 min-w-[180px]"
-        >
-          <option value="">All games</option>
-          {games.map((game) => (
-            <option key={game._id} value={game.code}>
-              {game.name} ({game.code})
-            </option>
-          ))}
-        </select>
+          <select
+            value={status}
+            onChange={(e) => {
+              setStatus(e.target.value)
+              setPage(1)
+            }}
+            className="bg-white border border-slate-200 rounded-xl py-2 px-3 text-sm text-slate-700"
+          >
+            {STATUS_OPTIONS.map((s) => (
+              <option key={s || 'all'} value={s}>
+                {s ? s.charAt(0).toUpperCase() + s.slice(1) : 'All statuses'}
+              </option>
+            ))}
+          </select>
 
-        <select
-          value={status}
-          onChange={(e) => {
-            setStatus(e.target.value)
-            setPage(1)
-          }}
-          className="bg-white border border-slate-200 rounded-xl py-2 px-3 text-sm text-slate-700"
-        >
-          {STATUS_OPTIONS.map((s) => (
-            <option key={s || 'all'} value={s}>
-              {s ? s.charAt(0).toUpperCase() + s.slice(1) : 'All statuses'}
-            </option>
-          ))}
-        </select>
+          <select
+            value={limit}
+            onChange={(e) => {
+              setLimit(Number(e.target.value))
+              setPage(1)
+            }}
+            className="bg-white border border-slate-200 rounded-xl py-2 px-3 text-sm text-slate-700"
+          >
+            <option value={10}>10 / page</option>
+            <option value={20}>20 / page</option>
+            <option value={50}>50 / page</option>
+          </select>
 
-        <select
-          value={limit}
-          onChange={(e) => {
-            setLimit(Number(e.target.value))
-            setPage(1)
-          }}
-          className="bg-white border border-slate-200 rounded-xl py-2 px-3 text-sm text-slate-700"
-        >
-          <option value={10}>10 / page</option>
-          <option value={20}>20 / page</option>
-          <option value={50}>50 / page</option>
-        </select>
+          {(operatorId || gameCode || status || preset !== 'all') && (
+            <button
+              type="button"
+              onClick={handleResetFilters}
+              className="ml-auto inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-sm font-medium text-slate-600"
+            >
+              <X aria-hidden="true" className="w-4 h-4" />
+              Reset
+            </button>
+          )}
+        </div>
+
+        {preset === 'custom' && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-100">
+            <div>
+              <label htmlFor="sessions-from" className="block text-xs font-medium text-slate-500 mb-1">
+                From
+              </label>
+              <input
+                id="sessions-from"
+                type="datetime-local"
+                value={from}
+                onChange={(e) => {
+                  setFrom(e.target.value)
+                  setPage(1)
+                }}
+                className="w-full bg-white border border-slate-200 rounded-xl py-2 px-3 text-sm text-slate-700"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="sessions-to" className="block text-xs font-medium text-slate-500 mb-1">
+                To
+              </label>
+              <input
+                id="sessions-to"
+                type="datetime-local"
+                value={to}
+                onChange={(e) => {
+                  setTo(e.target.value)
+                  setPage(1)
+                }}
+                className="w-full bg-white border border-slate-200 rounded-xl py-2 px-3 text-sm text-slate-700"
+              />
+            </div>
+          </div>
+        )}
       </div>
 
       {error && (

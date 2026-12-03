@@ -9,6 +9,7 @@ import {
   X,
 } from 'lucide-react'
 import { getOperators, getRevenue } from '../api/axios'
+import { formatCurrency } from '../api/sessions'
 import DataTable from '../components/DataTable'
 import LoadingSpinner from '../components/LoadingSpinner'
 import PageHeader from '../components/PageHeader'
@@ -22,18 +23,6 @@ import {
   getPresetDateRange,
   toDatetimeLocalValue,
 } from '../utils/datePresets'
-
-const formatCurrency = (n) => {
-  const num = Number(n || 0)
-  if (Math.abs(num) >= 1000000) {
-    return `${num < 0 ? '-' : ''}₹${(Math.abs(num) / 1000000).toFixed(2)}M`
-  }
-  return new Intl.NumberFormat('en-IN', {
-    style: 'currency',
-    currency: 'INR',
-    maximumFractionDigits: 2,
-  }).format(num)
-}
 
 function Revenue() {
   const [data, setData] = useState(null)
@@ -166,6 +155,31 @@ function Revenue() {
           const cls =
             val > 0
               ? 'text-emerald-600 font-semibold'
+              : val < 0
+                ? 'text-red-600 font-semibold'
+                : 'text-slate-700 font-medium'
+          return <span className={cls}>{formatCurrency(val)}</span>
+        },
+      },
+      {
+        key: 'ggrRate',
+        label: 'GGR %',
+        className: 'text-right',
+        render: (row) => (
+          <span className="font-medium text-slate-700">
+            {Number(row.ggrRate ?? 0).toFixed(2).replace(/\.00$/, '')}%
+          </span>
+        ),
+      },
+      {
+        key: 'ggrAmount',
+        label: 'GGR Fee',
+        className: 'text-right',
+        render: (row) => {
+          const val = Number(row.ggrAmount ?? 0)
+          const cls =
+            val > 0
+              ? 'text-indigo-600 font-semibold'
               : val < 0
                 ? 'text-red-600 font-semibold'
                 : 'text-slate-700 font-medium'
@@ -364,6 +378,10 @@ function Revenue() {
                   }`}
                 >
                   {formatCurrency(stats.totalRevenue)}
+                </span>
+                {' '}• GGR Fee:{' '}
+                <span className="font-semibold text-indigo-600">
+                  {formatCurrency(stats.totalGgrAmount ?? 0)}
                 </span>
               </p>
             </div>

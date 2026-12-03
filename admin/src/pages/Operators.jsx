@@ -7,6 +7,7 @@ import DataTable from '../components/DataTable'
 import LoadingSpinner from '../components/LoadingSpinner'
 import PageHeader from '../components/PageHeader'
 import StatusBadge from '../components/StatusBadge'
+import { formatSettlementCycle, getSettlementCycleMeta } from '../utils/settlementCycles'
 
 const STATUS_OPTIONS = [
   { value: '', label: 'All statuses' },
@@ -127,6 +128,30 @@ function Operators() {
               <p className="text-xs text-slate-400">+{ips.length - 1} more</p>
             )}
           </div>
+        )
+      },
+    },
+    {
+      key: 'ggr',
+      label: 'GGR (%)',
+      render: (row) => (
+        <span className="font-medium text-slate-700">
+          {Number(row.ggr ?? 0).toFixed(2).replace(/\.00$/, '')}%
+        </span>
+      ),
+    },
+    {
+      key: 'settlement_cycle',
+      label: 'Settlement',
+      render: (row) => {
+        const meta = getSettlementCycleMeta(row.settlement_cycle)
+        return (
+          <span
+            title={meta?.description || ''}
+            className="inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium bg-indigo-50 text-indigo-700 border border-indigo-200"
+          >
+            {formatSettlementCycle(row.settlement_cycle)}
+          </span>
         )
       },
     },

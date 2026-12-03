@@ -47,6 +47,19 @@ const operatorSchema = new mongoose.Schema(
       default: 'active',
     },
 
+    ggr: {
+      type: Number,
+      min: 0,
+      max: 100,
+      default: 0,
+    },
+
+    settlement_cycle: {
+      type: String,
+      enum: ['daily', 'weekly', 'bi_weekly', 'monthly'],
+      default: 'monthly',
+    },
+
     ip_whitelist: [
       {
         type: String,

@@ -4,6 +4,7 @@ import { ArrowLeft, Check, Copy, KeyRound, Loader2, Plus, Save, X } from 'lucide
 import { createOperator, getOperators } from '../api/axios'
 import PageHeader from '../components/PageHeader'
 import { suggestOperatorId } from '../utils/operatorId'
+import { SETTLEMENT_CYCLES, getSettlementCycleMeta } from '../utils/settlementCycles'
 
 const COMMON_CURRENCIES = ['INR', 'USD', 'EUR', 'GBP', 'AED', 'USDT']
 
@@ -11,6 +12,8 @@ const initialForm = {
   partner_code: '',
   operator_name: '',
   status: 'active',
+  ggr: '0',
+  settlement_cycle: 'monthly',
   api_key: '',
   private_api_key: '',
   allowed_currencies: ['INR'],
@@ -133,6 +136,8 @@ function AddOperator() {
           suggestOperatorId(form.operator_name, existingPartnerCodes),
         operator_name: form.operator_name.trim(),
         status: form.status,
+        ggr: form.ggr === '' ? 0 : Number(form.ggr),
+        settlement_cycle: form.settlement_cycle || 'monthly',
         allowed_currencies: Array.from(
           new Set([...form.allowed_currencies, ...pendingCurrencies])
         ),
@@ -302,7 +307,7 @@ function AddOperator() {
       <form onSubmit={handleSubmit} className="space-y-6">
         <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-sm">
           <h3 className="text-base font-semibold text-slate-900 mb-4">Basic Information</h3>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             <div>
               <label className={labelClass}>Operator Name *</label>
               <input
@@ -342,6 +347,41 @@ function AddOperator() {
                 <option value="inactive">Inactive</option>
                 <option value="suspended">Suspended</option>
               </select>
+            </div>
+            <div>
+              <label className={labelClass}>GGR (%)</label>
+              <input
+                type="number"
+                name="ggr"
+                value={form.ggr}
+                onChange={handleChange}
+                min="0"
+                max="100"
+                step="0.01"
+                placeholder="0"
+                className={inputClass}
+              />
+              <p className="text-xs text-slate-400 mt-1">
+                Operator GGR share percentage (0–100%)
+              </p>
+            </div>
+            <div className="md:col-span-2">
+              <label className={labelClass}>Settlement Cycle</label>
+              <select
+                name="settlement_cycle"
+                value={form.settlement_cycle}
+                onChange={handleChange}
+                className={inputClass}
+              >
+                {SETTLEMENT_CYCLES.map((cycle) => (
+                  <option key={cycle.value} value={cycle.value}>
+                    {cycle.label} — {cycle.description}
+                  </option>
+                ))}
+              </select>
+              <p className="text-xs text-slate-400 mt-1">
+                {getSettlementCycleMeta(form.settlement_cycle)?.description}
+              </p>
             </div>
           </div>
         </div>

@@ -26,6 +26,12 @@ import LoadingSpinner from '../components/LoadingSpinner'
 import PageHeader from '../components/PageHeader'
 import SessionReportFilters from '../components/SessionReportFilters'
 import StatCard from '../components/StatCard'
+import {
+  DATE_PRESETS,
+  formatRangeLabel,
+  getPresetDateRange,
+  toDatetimeLocalValue,
+} from '../utils/datePresets'
 
 const MODES = [
   { id: 'all', label: 'All Overview' },
@@ -59,10 +65,21 @@ function SessionStats() {
   const [error, setError] = useState('')
   const [loaded, setLoaded] = useState(false)
 
+  const initialFrom = searchParams.get('from') || ''
+  const initialTo = searchParams.get('to') || ''
+  const rawPreset = searchParams.get('preset')
+  const validPresetIds = DATE_PRESETS.map((p) => p.id)
+  const initialPreset = validPresetIds.includes(rawPreset)
+    ? rawPreset
+    : initialFrom || initialTo
+      ? 'custom'
+      : 'all'
+
   const [operatorId, setOperatorId] = useState(searchParams.get('operatorId') || '')
   const [gameCode, setGameCode] = useState(searchParams.get('gameCode') || '')
-  const [from, setFrom] = useState(searchParams.get('from') || '')
-  const [to, setTo] = useState(searchParams.get('to') || '')
+  const [preset, setPreset] = useState(initialPreset)
+  const [from, setFrom] = useState(initialFrom)
+  const [to, setTo] = useState(initialTo)
 
   useEffect(() => {
     const loadOptions = async () => {
@@ -81,57 +98,110 @@ function SessionStats() {
     loadOptions()
   }, [])
 
-  const buildParams = useCallback(() => {
-    const params = {}
-    if (operatorId) params.operatorId = operatorId
-    if (gameCode) params.gameCode = gameCode
-    if (from) params.from = new Date(from).toISOString()
-    if (to) params.to = new Date(to).toISOString()
-    return params
-  }, [operatorId, gameCode, from, to])
+  const getRangeForPreset = useCallback(
+    (targetPreset, customFrom = from, customTo = to) => {
+      if (targetPreset === 'custom') {
+        return {
+          fromDate: customFrom ? new Date(customFrom) : null,
+          toDate: customTo ? new Date(customTo) : null,
+        }
+      }
+      const { from: start, to: end } = getPresetDateRange(targetPreset)
+      return { fromDate: start, toDate: end }
+    },
+    [from, to]
+  )
 
-  const fetchStats = useCallback(async () => {
-    const params = buildParams()
-    if (mode === 'operator' && !params.operatorId) {
-      setError('Select an operator to load stats.')
-      setLoaded(false)
+  const activeRange = useMemo(
+    () => getRangeForPreset(preset, from, to),
+    [getRangeForPreset, preset, from, to]
+  )
+
+  const fetchStats = useCallback(
+    async (overridePreset) => {
+      const targetPreset =
+        typeof overridePreset === 'string' ? overridePreset : preset
+      const range = getRangeForPreset(targetPreset, from, to)
+
+      const params = {}
+      if (operatorId) params.operatorId = operatorId
+      if (gameCode) params.gameCode = gameCode
+      if (range.fromDate && !Number.isNaN(range.fromDate.getTime())) {
+        params.from = range.fromDate.toISOString()
+      }
+      if (range.toDate && !Number.isNaN(range.toDate.getTime())) {
+        params.to = range.toDate.toISOString()
+      }
+
+      if (mode === 'operator' && !params.operatorId) {
+        setError('Select an operator to load stats.')
+        setLoaded(false)
+        return
+      }
+      if (mode === 'game' && !params.gameCode) {
+        setError('Select a game to load stats.')
+        setLoaded(false)
+        return
+      }
+
+      setLoading(true)
+      setError('')
+      try {
+        const { data } =
+          mode === 'operator'
+            ? await getStatsByOperator(params)
+            : mode === 'game'
+              ? await getStatsByGame(params)
+              : await getSessionStatsOverview(params)
+
+        setSummary(data.summary || null)
+        setByPlayer(Array.isArray(data.byPlayer) ? data.byPlayer : [])
+        setLoaded(true)
+
+        const nextParams = new URLSearchParams({ mode })
+        if (operatorId) nextParams.set('operatorId', operatorId)
+        if (gameCode) nextParams.set('gameCode', gameCode)
+        if (targetPreset !== 'all') nextParams.set('preset', targetPreset)
+        if (targetPreset === 'custom') {
+          if (from) nextParams.set('from', from)
+          if (to) nextParams.set('to', to)
+        }
+        setSearchParams(nextParams, { replace: true })
+      } catch (err) {
+        setError(err.response?.data?.message || err.message || 'Failed to load session stats')
+        setSummary(null)
+        setByPlayer([])
+        setLoaded(false)
+      } finally {
+        setLoading(false)
+      }
+    },
+    [getRangeForPreset, preset, from, to, operatorId, gameCode, mode, setSearchParams]
+  )
+
+  const handleSelectPreset = (nextPreset) => {
+    if (nextPreset === 'custom') {
+      if (preset !== 'custom') {
+        const current = getPresetDateRange(preset === 'all' ? 'today' : preset)
+        setFrom(current.from ? toDatetimeLocalValue(current.from) : '')
+        setTo(current.to ? toDatetimeLocalValue(current.to) : '')
+      }
+      setPreset('custom')
       return
     }
-    if (mode === 'game' && !params.gameCode) {
-      setError('Select a game to load stats.')
-      setLoaded(false)
-      return
+
+    setPreset(nextPreset)
+    setFrom('')
+    setTo('')
+
+    const hasRequired =
+      mode === 'all' ||
+      (mode === 'operator' && operatorId) ||
+      (mode === 'game' && gameCode)
+    if (hasRequired) {
+      fetchStats(nextPreset)
     }
-
-    setLoading(true)
-    setError('')
-    try {
-      const { data } =
-        mode === 'operator'
-          ? await getStatsByOperator(params)
-          : mode === 'game'
-            ? await getStatsByGame(params)
-            : await getSessionStatsOverview(params)
-
-      setSummary(data.summary || null)
-      setByPlayer(Array.isArray(data.byPlayer) ? data.byPlayer : [])
-      setLoaded(true)
-
-      const nextParams = new URLSearchParams({ mode })
-      if (operatorId) nextParams.set('operatorId', operatorId)
-      if (gameCode) nextParams.set('gameCode', gameCode)
-      if (from) nextParams.set('from', from)
-      if (to) nextParams.set('to', to)
-      setSearchParams(nextParams, { replace: true })
-    } catch (err) {
-      setError(err.response?.data?.message || err.message || 'Failed to load session stats')
-      setSummary(null)
-      setByPlayer([])
-      setLoaded(false)
-    } finally {
-      setLoading(false)
-    }
-  }, [buildParams, mode, operatorId, gameCode, from, to, setSearchParams])
+  }
 
   useEffect(() => {
     const hasRequired =
@@ -224,15 +294,19 @@ function SessionStats() {
         games={games}
         showOperator
         showGame
+        showDatePresets
+        preset={preset}
+        activeRangeLabel={formatRangeLabel(activeRange.fromDate, activeRange.toDate)}
         operatorId={operatorId}
         gameCode={gameCode}
         from={from}
         to={to}
         onOperatorChange={setOperatorId}
         onGameChange={setGameCode}
+        onPresetChange={handleSelectPreset}
         onFromChange={setFrom}
         onToChange={setTo}
-        onSubmit={fetchStats}
+        onSubmit={() => fetchStats()}
         loading={loading}
       />
 
@@ -286,10 +360,10 @@ function SessionStats() {
             />
           </div>
 
-          <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-sm">
-            <div className="flex items-center gap-2 mb-4">
+          <div className="space-y-3">
+            <div className="flex items-center gap-2">
               <Users className="w-5 h-5 text-indigo-600" />
-              <h3 className="text-lg font-bold text-slate-900">Per-Player Breakdown</h3>
+              <h3 className="text-base font-semibold text-slate-900">Per-Player Breakdown</h3>
             </div>
             <DataTable
               columns={playerColumns}

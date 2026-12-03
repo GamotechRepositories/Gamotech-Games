@@ -182,7 +182,7 @@ export const getRevenue = async (req, res) => {
     const [revenueRes, operators, games] = await Promise.all([
       getRevenueFromOperations(params),
       Operator.find()
-        .select('partner_code operator_name status')
+        .select('partner_code operator_name status ggr settlement_cycle')
         .sort({ createdAt: -1 })
         .lean(),
       Game.find().select('name code').sort({ sortOrder: 1, createdAt: -1 }).lean(),
@@ -211,13 +211,19 @@ export const getRevenue = async (req, res) => {
 
     const mergedByOperator = targetOperators.map((op) => {
       const stats = opsOperatorMap.get(op.partner_code)
+      const revenue = stats?.revenue ?? 0
+      const ggrRate = Number(op.ggr ?? 0)
+      const ggrAmount = Math.round(revenue * (ggrRate / 100) * 100) / 100
       return {
         operatorId: op.partner_code,
         operatorName: op.operator_name || op.partner_code,
         status: op.status,
+        ggrRate,
+        ggrAmount,
+        settlementCycle: op.settlement_cycle || 'monthly',
         totalBet: stats?.totalBet ?? 0,
         totalPayout: stats?.totalPayout ?? 0,
-        revenue: stats?.revenue ?? 0,
+        revenue,
         rtp: stats?.rtp ?? 0,
         rounds: stats?.rounds ?? 0,
         players: stats?.players ?? 0,
@@ -232,6 +238,9 @@ export const getRevenue = async (req, res) => {
           ...item,
           operatorName: item.operatorId,
           status: 'inactive',
+          ggrRate: 0,
+          ggrAmount: 0,
+          settlementCycle: 'monthly',
         })
       }
     }
@@ -255,22 +264,38 @@ export const getRevenue = async (req, res) => {
           rounds: 0,
         }))
 
-    const stats = opsData.stats || {
-      totalRevenue: 0,
-      monthlyGrowth: 0,
-      operatorRevenue: 0,
-      gameRevenue: 0,
-      totalBet: 0,
-      totalPayout: 0,
-      totalRounds: 0,
-      activeOperators: 0,
-      rtp: 0,
-      trends: {
+    const byGame = Array.isArray(opsData.byGame)
+      ? opsData.byGame.map((g) => ({
+          ...g,
+          name: gameNameMap.get(String(g.code || '').toUpperCase()) || g.name,
+        }))
+      : []
+
+    const totalGgrAmount =
+      Math.round(
+        mergedByOperator.reduce((sum, o) => sum + (Number(o.ggrAmount) || 0), 0) *
+          100
+      ) / 100
+
+    const stats = {
+      ...(opsData.stats || {
         totalRevenue: 0,
         monthlyGrowth: 0,
         operatorRevenue: 0,
         gameRevenue: 0,
-      },
+        totalBet: 0,
+        totalPayout: 0,
+        totalRounds: 0,
+        activeOperators: 0,
+        rtp: 0,
+        trends: {
+          totalRevenue: 0,
+          monthlyGrowth: 0,
+          operatorRevenue: 0,
+          gameRevenue: 0,
+        },
+      }),
+      totalGgrAmount,
     }
 
     res.status(200).json({
@@ -278,6 +303,7 @@ export const getRevenue = async (req, res) => {
       stats,
       revenueChart: opsData.revenueChart || [],
       byOperator: mergedByOperator,
+      byGame,
       topGames,
     })
   } catch (error) {
